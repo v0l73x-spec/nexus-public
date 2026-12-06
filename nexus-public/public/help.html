@@ -208,7 +208,7 @@
 
     <nav class="toc">
       <div class="toc-title">// CONTENTS (目次)</div>
-      <ul>
+<ul id="toc-list">
         <li><a href="#api-key">Google AI Studio で Gemini APIキーを無料で取得する方法</a></li>
         <!-- 新しい記事を増やしたらここに <li><a href="#記事ID">タイトル</a></li> を追加 -->
       </ul>
@@ -272,6 +272,99 @@
          ★ 今後新しい記事を増やしたい場合は、上の <article>〜</article> を
             コピーしてこの下に貼り付けて編集してください ★
          ===================================================================== -->
+<div id="dynamic-articles"></div>
   </div>
+
+  <script>
+    (async () => {
+      const container = document.getElementById("dynamic-articles");
+      const tocList = document.getElementById("toc-list");
+
+      function esc(s) {
+        return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+      }
+
+      function formatArticleBody(raw) {
+        const urls = [];
+        // 先にURLを退避してからHTMLエスケープすることで安全かつリンク破損を防止
+        const withUrlHolders = String(raw || "").replace(/\r\n/g, "\n").replace(/https?:\/\/[^\s<>"'()（）]+/g, (u) => {
+          urls.push(u);
+          return `@@URL_${urls.length - 1}@@`;
+        });
+
+        let html = esc(withUrlHolders)
+          .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+          .replace(/`([^`\n]+)`/g, "<code>$1</code>")
+          .replace(/@@URL_(\d+)@@/g, (_, idx) => {
+            const u = esc(urls[Number(idx)]);
+            return `<a class="ext-link" href="${u}" target="_blank" rel="noopener noreferrer">${u}</a>`;
+          });
+
+        const lines = html.split("\n");
+        const out = [];
+        let inList = false;
+
+        for (const line of lines) {
+          const t = line.trim();
+          if (/^\[\[STEP:\s*(.+?)\]\]$/.test(t)) {
+            if (inList) { out.push("</ul>"); inList = false; }
+            const title = t.replace(/^\[\[STEP:\s*(.+?)\]\]$/, "$1");
+            out.push(`<div class="step-item" style="margin:12px 0 4px;"><div class="step-num">${title}</div></div>`);
+          } else if (/^##\s+(.+)/.test(t)) {
+            if (inList) { out.push("</ul>"); inList = false; }
+            out.push(`<h2 style="font-size:17px; color:var(--cyan); margin:18px 0 8px;">${t.replace(/^##\s+/, "")}</h2>`);
+          } else if (/^[-*]\s+(.+)/.test(t)) {
+            if (!inList) { out.push('<ul style="margin:6px 0 10px; padding-left:20px;">'); inList = true; }
+            out.push(`<li>${t.replace(/^[-*]\s+/, "")}</li>`);
+          } else if (t === "") {
+            if (inList) { out.push("</ul>"); inList = false; }
+            out.push('<div style="height:8px;"></div>');
+          } else {
+            if (inList) { out.push("</ul>"); inList = false; }
+            out.push(`<p style="margin:0 0 6px;">${line}</p>`);
+          }
+        }
+        if (inList) out.push("</ul>");
+        return out.join("");
+      }
+
+      try {
+        const res = await fetch("/api/help-articles");
+        if (!res.ok) return;
+        const data = await res.json();
+        const articles = data.articles || [];
+
+        for (const art of articles) {
+          const anchorId = `guide-${art.id}`;
+
+          // 目次に追加
+          const li = document.createElement("li");
+          li.innerHTML = `<a href="#${anchorId}">${esc(art.title)}</a>`;
+          tocList.appendChild(li);
+
+          // 記事カードを描画
+          const card = document.createElement("article");
+          card.className = "article-card";
+          card.id = anchorId;
+
+          let extraHtml = "";
+          if (art.warn_text && art.warn_text.trim()) {
+            extraHtml += `<div class="warn-box"><strong>【ご注意】</strong><div style="margin-top:6px;">${formatArticleBody(art.warn_text)}</div></div>`;
+          }
+          if (art.tip_text && art.tip_text.trim()) {
+            extraHtml += `<div class="tip-box"><strong>【ヒント】</strong><div style="margin-top:6px;">${formatArticleBody(art.tip_text)}</div></div>`;
+          }
+
+          card.innerHTML =
+            `<div class="article-tag">${esc(art.tag || "GUIDE")}</div>` +
+            `<h1>${esc(art.title)}</h1>` +
+            `<div>${formatArticleBody(art.body)}</div>` +
+            extraHtml;
+
+          container.appendChild(card);
+        }
+      } catch {}
+    })();
+  </script>
 </body>
 </html>
