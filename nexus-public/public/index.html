@@ -1198,7 +1198,7 @@
         chatMessagesEl.innerHTML = '';
         appendMessage('sys', isTempMode
           ? '[一時チャット] この会話はブラウザに保存されません。'
-          : 'お使いのコンピュータに履歴を一切残すことなく、無料版ChatGPTと比べて最大約90%賢い優れたAI(Gemini-4-Hydrogen)と会話をするには、APIキーを入力し、ここで会話を始めてください。APIキーの取得方法や注意事項については、右上のヘルプページを参照してください。');
+          : 'お使いのコンピュータに履歴を一切残すことなく、無料版ChatGPTと比べて最大約90%賢い優れたAI(Gemini-4-Hydrogen)と会話を始めるには、APIキーを入力し、ここで会話を始めてください。APIキーの取得方法や注意事項については、右上のヘルプページを参照してください。');
         for (const m of getCurrentMsgs()) {
           appendMessage(m.role, m.text, { modelId: m.modelId, timeStr: m.timeStr });
         }
