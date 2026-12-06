@@ -440,25 +440,25 @@
       <p class="auth-sub">新規登録はメールアドレス不要です</p>
 
       <div class="auth-tabs">
-        <button type="button" class="tab-btn active" id="tab-login">LOGIN (ログイン)</button>
-        <button type="button" class="tab-btn" id="tab-register">REGISTER (新規登録)</button>
+        <button type="button" class="tab-btn active" id="tab-login">ログイン</button>
+        <button type="button" class="tab-btn" id="tab-register">新規登録</button>
       </div>
 
       <div class="auth-error" id="auth-error"></div>
 
       <form id="auth-form">
         <div class="form-field">
-          <label for="auth-username">USERNAME (半角英数字・_・- 3〜24文字)</label>
+          <label for="auth-username">ニックネーム(半角英数字・_・- 3〜24文字)</label>
           <input type="text" id="auth-username" autocomplete="off" required />
         </div>
 
         <div class="form-field">
-          <label for="auth-password">PASSWORD (6文字以上)</label>
+          <label for="auth-password">パスワード(6文字以上)</label>
           <input type="password" id="auth-password" autocomplete="new-password" required />
         </div>
 
         <button type="submit" class="btn-cyber primary" id="auth-submit-btn" style="width:100%; padding:12px; font-size:13px; font-weight:700;">
-          LOGIN TO WORKSPACE
+          続行
         </button>
       </form>
     </div>
@@ -474,14 +474,14 @@
           <span class="pulse-dot"></span>
           <span>NEXUS HUB</span>
         </div>
-        <div class="hud-meta">USER: <span id="hud-username">---</span></div>
-        <div class="hud-meta">TIME: <span id="hud-clock">--:--:--</span></div>
-        <div class="hud-meta">AI: <span id="hud-ai-status">STANDBY</span></div>
+        <div class="hud-meta">ユーザー名: <span id="hud-username">---</span></div>
+        <div class="hud-meta">時間: <span id="hud-clock">--:--:--</span></div>
+        <div class="hud-meta">AIの状態: <span id="hud-ai-status">STANDBY</span></div>
       </div>
       <div class="hud-controls">
         <a href="/help.html" target="_blank" rel="noopener noreferrer" class="btn-cyber amber" style="text-decoration:none;">HELP</a>
         <button type="button" class="btn-cyber" id="btn-reload-game">RELOAD GAME</button>
-        <button type="button" class="btn-cyber danger" id="btn-logout">LOGOUT</button>
+        <button type="button" class="btn-cyber danger" id="btn-logout">ログアウト</button>
       </div>
     </header>
 
@@ -491,8 +491,8 @@
         <div class="panel-header">
           <div class="stage-tabs">
             <button type="button" class="tab-btn active" data-stage="game">01 // GAME</button>
-            <button type="button" class="tab-btn" data-stage="browser">02 // SCRAMJET BROWSER</button>
-            <button type="button" class="tab-btn" data-stage="reader">03 // AI READER</button>
+            <button type="button" class="tab-btn" data-stage="browser">02 // SCRAMJETブラウザー</button>
+            <button type="button" class="tab-btn" data-stage="reader">03 // AIリーダー</button>
           </div>
           <div style="display:flex; gap:6px; align-items:center;">
             <span class="panel-badge" id="stage-status-badge">GAME ACTIVE</span>
@@ -573,16 +573,16 @@
             <span class="panel-badge" id="temp-badge" style="display:none; color:var(--amber); border-color:var(--amber);">TEMP (NO SAVE)</span>
           </div>
           <div style="display:flex; gap:6px; flex-wrap:wrap;">
-            <button type="button" class="btn-cyber amber" id="btn-temp-chat" style="padding:3px 9px;">TEMP CHAT: OFF</button>
-            <button type="button" class="btn-cyber" id="btn-history" style="padding:3px 9px;">HISTORY (0)</button>
-            <button type="button" class="btn-cyber" id="btn-new-chat" style="padding:3px 9px;">NEW CHAT</button>
+            <button type="button" class="btn-cyber amber" id="btn-temp-chat" style="padding:3px 9px;">一時チャット: OFF</button>
+            <button type="button" class="btn-cyber" id="btn-history" style="padding:3px 9px;">会話履歴 (0)</button>
+            <button type="button" class="btn-cyber" id="btn-new-chat" style="padding:3px 9px;">新しい会話</button>
           </div>
         </div>
 
         <!-- ユーザー自身のAPIキー入力欄（サーバーには一切送信しません） -->
         <div class="api-key-bar">
-          <span style="color:var(--green); font-weight:700;">YOUR GEMINI API KEY:</span>
-          <input type="password" id="user-api-key" placeholder="ご自身の Google AI Studio APIキーを入力（ブラウザから直接Googleへ通信します）" />
+          <span style="color:var(--green); font-weight:700;">ここにAPIキー:</span>
+          <input type="password" id="user-api-key" placeholder="ここにAPIキーを入力" />
           <label style="display:flex; align-items:center; gap:4px; color:var(--text-dim); cursor:pointer;">
             <input type="checkbox" id="chk-remember-key" />
             <span>このブラウザに保存</span>
@@ -591,14 +591,14 @@
 
         <div class="chat-toolbar">
           <label class="tool-group">
-            <span>MODEL:</span>
+            <span>モデル:</span>
             <select id="select-model" class="cyber-select model-select">
               <option value="gemini-3.6-flash">Gemini 3.6 Flash (安定・高速)</option>
               <option value="gemini-4-hydrogen">Gemini 4 Hydrogen (推奨)</option>
             </select>
           </label>
           <label class="tool-group">
-            <span>THINKING:</span>
+            <span>思考の段階:</span>
             <select id="select-thinking" class="cyber-select"></select>
           </label>
         </div>
@@ -607,8 +607,8 @@
           <div class="chat-messages" id="chat-messages"></div>
           <div class="chat-history-panel" id="chat-history-panel">
             <div class="history-panel-head">
-              <span style="color:var(--cyan); font-weight:700;">// SAVED CHAT SESSIONS</span>
-              <button type="button" class="btn-cyber" id="btn-close-history" style="padding:3px 9px;">CLOSE</button>
+              <span style="color:var(--cyan); font-weight:700;">会話保存済み</span>
+              <button type="button" class="btn-cyber" id="btn-close-history" style="padding:3px 9px;">閉じる</button>
             </div>
             <div class="history-list" id="history-list"></div>
           </div>
@@ -642,10 +642,10 @@
           displayName: 'Gemini 3.6 Flash',
           headerTag: 'GEMINI-3.6-FLASH',
           levels: [
-            { value: 'minimal', label: 'MINIMAL' },
-            { value: 'low', label: 'LOW (FAST)' },
-            { value: 'medium', label: 'MEDIUM' },
-            { value: 'high', label: 'HIGH' }
+            { value: 'minimal', label: '思考なし' },
+            { value: 'low', label: '低' },
+            { value: 'medium', label: '中' },
+            { value: 'high', label: '高' }
           ],
           defaultLevel: 'low'
         },
@@ -653,10 +653,10 @@
           displayName: 'Gemini 4 Hydrogen',
           headerTag: 'GEMINI-4-HYDROGEN',
           levels: [
-            { value: 'low', label: 'LOW (FAST)' },
-            { value: 'medium', label: 'MEDIUM' },
-            { value: 'high', label: 'HIGH' },
-            { value: 'xhigh', label: 'XHIGH' }
+            { value: 'low', label: '低' },
+            { value: 'medium', label: '中' },
+            { value: 'high', label: '高' },
+            { value: 'xhigh', label: '最高' }
           ],
           defaultLevel: 'low'
         }
