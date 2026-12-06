@@ -745,6 +745,14 @@
         }
       });
 
+        function enterWorkspace() {
+        authGate.classList.add('hidden');
+        screenB.classList.add('active');
+        document.getElementById('hud-username').textContent = currentUser;
+        loadBookmarks();
+        loadSavedThreads();
+        renderCurrentThread();
+      }
       
       document.getElementById('btn-logout').addEventListener('click', async () => {
         if (authToken) {
