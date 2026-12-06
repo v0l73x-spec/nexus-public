@@ -42,7 +42,7 @@
     }
 
     /* =====================================================================
-       認証ゲート（毎回ログイン必須 ＋ スクロール強制利用規約）
+       認証ゲート（毎回ログイン必須）
        ===================================================================== */
     #auth-gate {
       min-height: 100vh;
@@ -110,67 +110,6 @@
     .form-field input:focus {
       border-color: var(--cyan);
       box-shadow: 0 0 12px rgba(0, 243, 255, 0.2);
-    }
-
-    /* 利用規約（スクロール最下部到達が必須） */
-    .terms-wrap {
-      margin-top: 14px;
-      margin-bottom: 14px;
-      border: 1px solid rgba(255, 184, 0, 0.45);
-      background: #020509;
-    }
-
-    .terms-header {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      padding: 8px 12px;
-      background: rgba(255, 184, 0, 0.1);
-      border-bottom: 1px solid rgba(255, 184, 0, 0.3);
-      font-size: 11px;
-      color: var(--amber);
-      font-weight: 700;
-    }
-
-    .terms-box {
-      height: 230px;
-      overflow-y: auto;
-      padding: 14px 16px;
-      font-family: var(--sans);
-      font-size: 13px;
-      line-height: 1.7;
-      color: #d8ecf2;
-    }
-
-    .terms-box::-webkit-scrollbar { width: 8px; }
-    .terms-box::-webkit-scrollbar-track { background: #03070b; }
-    .terms-box::-webkit-scrollbar-thumb { background: rgba(255, 184, 0, 0.45); }
-
-    .terms-box h4 {
-      margin: 12px 0 6px;
-      color: var(--cyan);
-      font-size: 14px;
-    }
-
-    .terms-box h4:first-child { margin-top: 0; }
-
-    .terms-highlight {
-      padding: 10px 12px;
-      margin: 8px 0;
-      background: rgba(255, 42, 109, 0.1);
-      border-left: 3px solid var(--pink);
-      color: #ffdbe6;
-    }
-
-    .terms-agree-row {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      padding: 10px 12px;
-      background: rgba(6, 13, 20, 0.95);
-      border-top: 1px solid rgba(255, 184, 0, 0.25);
-      font-family: var(--sans);
-      font-size: 12.5px;
     }
 
     .auth-error {
@@ -517,7 +456,6 @@
           <input type="password" id="auth-password" autocomplete="new-password" required />
         </div>
 
-      
         <button type="submit" class="btn-cyber primary" id="auth-submit-btn" style="width:100%; padding:12px; font-size:13px; font-weight:700;">
           LOGIN TO WORKSPACE
         </button>
@@ -767,7 +705,7 @@
       }
 
       // =====================================================================
-      // 2. 認証ゲート（毎回入力強制 ＋ スクロール完了必須利用規約）
+      // 2. 認証ゲート（毎回入力強制）
       // =====================================================================
       const authGate = document.getElementById('auth-gate');
       const screenB = document.getElementById('screen-b');
@@ -778,15 +716,8 @@
       const authPassword = document.getElementById('auth-password');
       const authError = document.getElementById('auth-error');
       const authSubmitBtn = document.getElementById('auth-submit-btn');
-      const termsWrap = document.getElementById('terms-wrap');
-      const termsBox = document.getElementById('terms-box');
-      const termsProgress = document.getElementById('terms-progress');
-      const termsCheckbox = document.getElementById('terms-checkbox');
-      const termsAgreeLabel = document.getElementById('terms-agree-label');
-      const termsAgreeText = document.getElementById('terms-agree-text');
 
       let authMode = 'login';
-      let termsScrolledToBottom = false;
       let authToken = ''; // メモリ内のみに保持（再読み込み・タブ閉じで消滅し毎回入力強制）
       let currentUser = '';
 
@@ -795,47 +726,12 @@
         authError.classList.toggle('visible', Boolean(msg));
       }
 
-      function updateTermsScrollProgress() {
-        const scrollable = termsBox.scrollHeight - termsBox.clientHeight;
-        if (scrollable <= 4) {
-          termsScrolledToBottom = true;
-          termsProgress.textContent = '100% (確認済み)';
-        } else {
-          const pct = Math.min(100, Math.round((termsBox.scrollTop / scrollable) * 100));
-          termsProgress.textContent = `${pct}%`;
-          if (termsBox.scrollTop + termsBox.clientHeight >= termsBox.scrollHeight - 8) {
-            termsScrolledToBottom = true;
-          }
-        }
-        if (termsScrolledToBottom) {
-          termsCheckbox.disabled = false;
-          termsAgreeLabel.style.opacity = '1';
-          termsAgreeLabel.style.cursor = 'pointer';
-          termsAgreeText.textContent = '上記すべての利用規約・情報収集に同意します';
-          termsProgress.style.color = 'var(--green)';
-        }
-      }
-
-      termsBox.addEventListener('scroll', updateTermsScrollProgress);
-
       function setAuthMode(mode) {
         authMode = mode;
         showAuthError('');
         tabLogin.classList.toggle('active', mode === 'login');
         tabRegister.classList.toggle('active', mode === 'register');
-        termsWrap.style.display = mode === 'register' ? 'block' : 'none';
-        authSubmitBtn.textContent = mode === 'login' ? 'LOGIN TO WORKSPACE' : '同意して新規登録';
-        if (mode === 'register') {
-          termsScrolledToBottom = false;
-          termsCheckbox.checked = false;
-          termsCheckbox.disabled = true;
-          termsAgreeLabel.style.opacity = '0.5';
-          termsAgreeLabel.style.cursor = 'not-allowed';
-          termsAgreeText.textContent = '利用規約を一番下までスクロールすると同意できます';
-          termsProgress.style.color = 'var(--amber)';
-          termsBox.scrollTop = 0;
-          setTimeout(updateTermsScrollProgress, 50);
-        }
+        authSubmitBtn.textContent = mode === 'login' ? 'LOGIN TO WORKSPACE' : 'REGISTER TO WORKSPACE';
       }
 
       tabLogin.addEventListener('click', () => setAuthMode('login'));
@@ -844,11 +740,6 @@
       authForm.addEventListener('submit', async (e) => {
         e.preventDefault();
         showAuthError('');
-
-        if (authMode === 'register' && (!termsScrolledToBottom || !termsCheckbox.checked)) {
-          showAuthError('利用規約を一番下までスクロールして読み、同意チェックを入れてください。');
-          return;
-        }
 
         authSubmitBtn.disabled = true;
         try {
@@ -861,7 +752,6 @@
             body: JSON.stringify({
               username: authUsername.value.trim(),
               password: authPassword.value,
-              agreedTerms: termsCheckbox.checked,
               deviceId,
               fingerprintHash
             })
