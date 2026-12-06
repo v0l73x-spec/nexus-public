@@ -1,0 +1,1651 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>NEXUS_PORTAL // PUBLIC ACCESS</title>
+
+  <script src="/scram/scramjet.js"></script>
+  <script src="/controller/controller.api.js"></script>
+  <script src="/utils/scramjet-utils.js"></script>
+
+  <style>
+    :root {
+      --bg-deep: #03060a;
+      --bg-panel: rgba(7, 14, 22, 0.94);
+      --border: rgba(0, 243, 255, 0.25);
+      --border-bright: rgba(0, 243, 255, 0.72);
+      --cyan: #00f3ff;
+      --green: #00ff88;
+      --pink: #ff2a6d;
+      --amber: #ffb800;
+      --text: #d7eef5;
+      --text-dim: #7393a3;
+      --mono: ui-monospace, "Cascadia Code", "Source Code Pro", Menlo, Consolas, monospace;
+      --sans: system-ui, -apple-system, "Segoe UI", "Hiragino Kaku Gothic ProN", "Meiryo", sans-serif;
+    }
+
+    * { box-sizing: border-box; }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      min-height: 100%;
+      background-color: var(--bg-deep);
+      background-image:
+        radial-gradient(circle at 50% 15%, rgba(0, 243, 255, 0.08), transparent 55%),
+        linear-gradient(rgba(0, 243, 255, 0.03) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(0, 243, 255, 0.03) 1px, transparent 1px);
+      background-size: 100% 100%, 36px 36px, 36px 36px;
+      color: var(--text);
+      font-family: var(--mono);
+    }
+
+    /* =====================================================================
+       認証ゲート（毎回ログイン必須 ＋ スクロール強制利用規約）
+       ===================================================================== */
+    #auth-gate {
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px 16px;
+    }
+
+    #auth-gate.hidden { display: none; }
+
+    .auth-card {
+      width: min(620px, 100%);
+      background: var(--bg-panel);
+      border: 1px solid var(--border-bright);
+      box-shadow: 0 20px 60px rgba(0, 0, 0, 0.75), 0 0 30px rgba(0, 243, 255, 0.12);
+      padding: 24px;
+    }
+
+    .auth-title {
+      margin: 0 0 4px;
+      font-size: 20px;
+      color: #ffffff;
+      letter-spacing: 0.14em;
+    }
+
+    .auth-sub {
+      margin: 0 0 18px;
+      font-size: 11.5px;
+      color: var(--text-dim);
+      font-family: var(--sans);
+    }
+
+    .auth-tabs {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 18px;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 12px;
+    }
+
+    .form-field {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      margin-bottom: 14px;
+    }
+
+    .form-field label {
+      font-size: 11px;
+      color: var(--cyan);
+      letter-spacing: 0.08em;
+    }
+
+    .form-field input {
+      background: #02060b;
+      border: 1px solid var(--border);
+      color: #ffffff;
+      font-family: var(--mono);
+      font-size: 13.5px;
+      padding: 10px 12px;
+      outline: none;
+    }
+
+    .form-field input:focus {
+      border-color: var(--cyan);
+      box-shadow: 0 0 12px rgba(0, 243, 255, 0.2);
+    }
+
+    /* 利用規約（スクロール最下部到達が必須） */
+    .terms-wrap {
+      margin-top: 14px;
+      margin-bottom: 14px;
+      border: 1px solid rgba(255, 184, 0, 0.45);
+      background: #020509;
+    }
+
+    .terms-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 8px 12px;
+      background: rgba(255, 184, 0, 0.1);
+      border-bottom: 1px solid rgba(255, 184, 0, 0.3);
+      font-size: 11px;
+      color: var(--amber);
+      font-weight: 700;
+    }
+
+    .terms-box {
+      height: 230px;
+      overflow-y: auto;
+      padding: 14px 16px;
+      font-family: var(--sans);
+      font-size: 13px;
+      line-height: 1.7;
+      color: #d8ecf2;
+    }
+
+    .terms-box::-webkit-scrollbar { width: 8px; }
+    .terms-box::-webkit-scrollbar-track { background: #03070b; }
+    .terms-box::-webkit-scrollbar-thumb { background: rgba(255, 184, 0, 0.45); }
+
+    .terms-box h4 {
+      margin: 12px 0 6px;
+      color: var(--cyan);
+      font-size: 14px;
+    }
+
+    .terms-box h4:first-child { margin-top: 0; }
+
+    .terms-highlight {
+      padding: 10px 12px;
+      margin: 8px 0;
+      background: rgba(255, 42, 109, 0.1);
+      border-left: 3px solid var(--pink);
+      color: #ffdbe6;
+    }
+
+    .terms-agree-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 10px 12px;
+      background: rgba(6, 13, 20, 0.95);
+      border-top: 1px solid rgba(255, 184, 0, 0.25);
+      font-family: var(--sans);
+      font-size: 12.5px;
+    }
+
+    .auth-error {
+      display: none;
+      margin-bottom: 12px;
+      padding: 10px 12px;
+      background: rgba(255, 42, 109, 0.12);
+      border: 1px solid var(--pink);
+      color: #ffc2d4;
+      font-family: var(--sans);
+      font-size: 12.5px;
+    }
+
+    .auth-error.visible { display: block; }
+
+    /* =====================================================================
+       画面B（ログイン後に表示）
+       ===================================================================== */
+    #screen-b {
+      display: none;
+      min-height: 100vh;
+      width: 100%;
+      padding: 0 24px 64px;
+    }
+
+    #screen-b.active { display: block; }
+
+    .top-hud {
+      max-width: 1140px;
+      margin: 0 auto 14px;
+      padding: 12px 4px 10px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      font-size: 11px;
+      letter-spacing: 0.08em;
+    }
+
+    .hud-left { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+
+    .brand {
+      color: #ffffff;
+      font-weight: 800;
+      font-size: 13px;
+      letter-spacing: 0.14em;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .pulse-dot {
+      width: 8px; height: 8px;
+      background: var(--green);
+      box-shadow: 0 0 10px var(--green);
+    }
+
+    .hud-meta { color: var(--text-dim); }
+    .hud-meta span { color: var(--cyan); }
+    .hud-controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+    .btn-cyber {
+      background: rgba(8, 18, 28, 0.85);
+      border: 1px solid var(--border);
+      color: var(--cyan);
+      font-family: var(--mono);
+      font-size: 11px;
+      letter-spacing: 0.08em;
+      padding: 6px 11px;
+      cursor: pointer;
+      transition: all 0.14s ease;
+    }
+
+    .btn-cyber:hover:not(:disabled) {
+      border-color: var(--border-bright);
+      background: rgba(0, 243, 255, 0.14);
+    }
+
+    .btn-cyber:disabled { opacity: 0.4; cursor: not-allowed; }
+    .btn-cyber.active { background: rgba(0, 255, 136, 0.16); border-color: var(--green); color: var(--green); }
+    .btn-cyber.primary { background: rgba(0, 255, 136, 0.14); border-color: var(--green); color: var(--green); }
+    .btn-cyber.primary:hover:not(:disabled) { background: var(--green); color: #02060a; }
+    .btn-cyber.amber { background: rgba(255, 184, 0, 0.12); border-color: rgba(255, 184, 0, 0.55); color: var(--amber); }
+    .btn-cyber.amber.active { background: var(--amber); color: #04070b; }
+    .btn-cyber.danger { color: var(--pink); border-color: rgba(255, 42, 109, 0.4); }
+
+    .workspace {
+      max-width: 1100px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+    }
+
+    .cyber-frame {
+      position: relative;
+      background: var(--bg-panel);
+      border: 1px solid var(--border);
+      box-shadow: 0 14px 40px rgba(0, 0, 0, 0.55);
+    }
+
+    .panel-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+      padding: 8px 14px;
+      background: rgba(4, 10, 16, 0.9);
+      border-bottom: 1px solid var(--border);
+      font-size: 11px;
+      letter-spacing: 0.1em;
+    }
+
+    .panel-title { color: var(--cyan); font-weight: 700; display: flex; align-items: center; gap: 8px; }
+    .panel-badge {
+      font-size: 10px;
+      padding: 2px 6px;
+      background: rgba(0, 255, 136, 0.12);
+      border: 1px solid rgba(0, 255, 136, 0.4);
+      color: var(--green);
+    }
+
+    .stage-tabs { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .tab-btn {
+      background: rgba(6, 14, 22, 0.8);
+      border: 1px solid rgba(0, 243, 255, 0.25);
+      color: var(--text-dim);
+      font-family: var(--mono);
+      font-size: 11px;
+      font-weight: 700;
+      padding: 5px 12px;
+      cursor: pointer;
+    }
+    .tab-btn.active { background: rgba(0, 243, 255, 0.16); border-color: var(--cyan); color: #ffffff; }
+
+    .stage-viewport {
+      width: 100%;
+      height: clamp(460px, 64vh, 680px);
+      background: #04070b;
+      position: relative;
+      display: flex;
+      flex-direction: column;
+    }
+    .stage-viewport.expanded { height: 82vh; }
+    .stage-pane { display: none; width: 100%; height: 100%; flex: 1; min-height: 0; }
+    .stage-pane.active { display: flex; flex-direction: column; }
+    #game-frame { width: 100%; height: 100%; border: none; display: block; }
+
+    .browser-bar {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 8px 12px;
+      background: rgba(5, 12, 19, 0.96);
+      border-bottom: 1px solid var(--border);
+      flex-wrap: wrap;
+    }
+
+    .browser-input {
+      flex: 1;
+      min-width: 200px;
+      background: #02060b;
+      border: 1px solid var(--border);
+      color: #ffffff;
+      font-family: var(--mono);
+      font-size: 12.5px;
+      padding: 6px 10px;
+      outline: none;
+    }
+
+    .browser-subbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 6px 12px;
+      background: rgba(3, 8, 14, 0.96);
+      border-bottom: 1px solid rgba(0, 243, 255, 0.14);
+      font-size: 10px;
+      flex-wrap: wrap;
+    }
+
+    .bookmark-list { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; flex: 1; }
+    .bookmark-chip { display: inline-flex; align-items: center; background: rgba(0, 243, 255, 0.08); border: 1px solid rgba(0, 243, 255, 0.24); }
+    .bookmark-go-btn { background: none; border: none; color: #b7e9f5; font-family: var(--mono); font-size: 10.5px; padding: 3px 7px; cursor: pointer; }
+    .bookmark-del-btn { background: none; border: none; border-left: 1px solid rgba(0, 243, 255, 0.18); color: #7b96a3; font-size: 11px; padding: 2px 6px; cursor: pointer; }
+    .bookmark-del-btn:hover { color: var(--pink); }
+
+    .bookmark-add-bar {
+      display: none;
+      align-items: center;
+      gap: 6px;
+      padding: 7px 12px;
+      background: rgba(6, 16, 24, 0.98);
+      border-bottom: 1px solid var(--cyan);
+      flex-wrap: wrap;
+      font-size: 11px;
+    }
+    .bookmark-add-bar.visible { display: flex; }
+    .bookmark-add-bar input { background: #020509; border: 1px solid var(--border); color: #ffffff; font-family: var(--mono); font-size: 11.5px; padding: 5px 8px; outline: none; }
+
+    .scramjet-frame-wrap { position: relative; flex: 1; min-height: 0; background: #0b1118; }
+    #scramjet-frame { width: 100%; height: 100%; border: none; display: block; background: #ffffff; }
+
+    .proxy-placeholder {
+      position: absolute;
+      inset: 0;
+      background: radial-gradient(circle at center, rgba(6, 16, 26, 0.98) 0%, #03070b 100%);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      text-align: center;
+      gap: 10px;
+      z-index: 2;
+    }
+    .proxy-placeholder.hidden { display: none; }
+
+    .reader-body { flex: 1; min-height: 0; overflow-y: auto; padding: 18px 22px; background: #04090f; font-family: var(--sans); line-height: 1.7; }
+    .reader-status { font-family: var(--mono); font-size: 11px; color: var(--amber); margin-bottom: 12px; }
+
+    /* チャット */
+    .chat-shell { width: 100%; display: flex; flex-direction: column; }
+    .chat-shell.temp-mode { border-color: rgba(255, 184, 0, 0.65); }
+
+    .api-key-bar {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 14px;
+      background: rgba(5, 12, 20, 0.96);
+      border-bottom: 1px solid rgba(0, 243, 255, 0.2);
+      font-size: 11px;
+      flex-wrap: wrap;
+    }
+
+    .api-key-bar input {
+      flex: 1;
+      min-width: 220px;
+      background: #020509;
+      border: 1px solid var(--border);
+      color: #ffffff;
+      font-family: var(--mono);
+      font-size: 12px;
+      padding: 5px 9px;
+      outline: none;
+    }
+
+    .chat-toolbar {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+      padding: 8px 14px;
+      background: rgba(6, 13, 20, 0.85);
+      border-bottom: 1px solid rgba(0, 243, 255, 0.14);
+      font-size: 11px;
+    }
+
+    .tool-group { display: flex; align-items: center; gap: 6px; color: var(--text-dim); }
+    select.cyber-select { background: #06101a; border: 1px solid var(--border); color: var(--text); font-family: var(--mono); font-size: 11px; padding: 4px 8px; cursor: pointer; outline: none; }
+    select.cyber-select.model-select { border-color: rgba(0, 255, 136, 0.45); color: #ffffff; font-weight: 700; }
+
+    .chat-body-wrap { position: relative; width: 100%; }
+    .chat-messages { height: 400px; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 14px; font-family: var(--sans); }
+
+    .chat-history-panel {
+      display: none;
+      position: absolute;
+      inset: 0;
+      z-index: 30;
+      background: rgba(3, 8, 13, 0.97);
+      flex-direction: column;
+    }
+    .chat-history-panel.open { display: flex; }
+    .history-panel-head { display: flex; align-items: center; justify-content: space-between; padding: 10px 14px; border-bottom: 1px solid var(--border); font-size: 11px; }
+    .history-list { flex: 1; overflow-y: auto; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; }
+    .history-item { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; border: 1px solid rgba(0, 243, 255, 0.2); background: rgba(8, 17, 26, 0.85); cursor: pointer; }
+    .history-item.current { border-color: var(--green); }
+    .history-item-title { font-family: var(--sans); font-size: 13px; font-weight: 700; color: #ffffff; }
+    .history-item-meta { font-family: var(--mono); font-size: 10px; color: var(--text-dim); }
+
+    .msg-row { display: flex; flex-direction: column; max-width: 90%; }
+    .msg-row.user { align-self: flex-end; align-items: flex-end; }
+    .msg-row.ai, .msg-row.sys { align-self: flex-start; align-items: flex-start; width: 100%; max-width: 94%; }
+    .msg-meta { font-family: var(--mono); font-size: 10px; margin-bottom: 4px; color: var(--text-dim); }
+    .msg-row.user .msg-meta { color: var(--cyan); }
+    .msg-row.ai .msg-meta { color: var(--green); }
+    .msg-row.sys .msg-meta { color: var(--amber); }
+
+    .msg-bubble { padding: 11px 14px; font-size: 14px; line-height: 1.65; word-break: break-word; border: 1px solid rgba(0, 243, 255, 0.18); background: rgba(9, 19, 30, 0.9); color: #e6f6fb; }
+    .msg-row.user .msg-bubble { background: rgba(0, 243, 255, 0.09); border-color: rgba(0, 243, 255, 0.42); }
+    .msg-row.sys .msg-bubble { background: rgba(255, 184, 0, 0.07); border-color: rgba(255, 184, 0, 0.35); font-family: var(--mono); font-size: 12px; color: #ffe399; }
+    .msg-row.error .msg-bubble { background: rgba(255, 42, 109, 0.1); border-color: rgba(255, 42, 109, 0.55); color: #ffc2d4; }
+    .retry-action-bar { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; padding-top: 10px; border-top: 1px dashed rgba(255, 42, 109, 0.35); }
+
+    .md-body p { margin: 0 0 8px; }
+    .md-body p:last-child { margin-bottom: 0; }
+    .md-inline-code { font-family: var(--mono); font-size: 12.5px; background: rgba(0, 243, 255, 0.12); padding: 1px 5px; color: #8cf8ff; }
+    .code-block-wrap { margin: 10px 0; border: 1px solid rgba(0, 243, 255, 0.3); background: #020509; }
+    .code-block-head { display: flex; justify-content: space-between; align-items: center; padding: 4px 10px; background: rgba(0, 243, 255, 0.08); font-family: var(--mono); font-size: 10px; color: var(--cyan); }
+    .copy-code-btn { background: transparent; border: 1px solid rgba(0, 243, 255, 0.4); color: var(--cyan); font-family: var(--mono); font-size: 10px; padding: 2px 7px; cursor: pointer; }
+    .code-block-wrap pre { margin: 0; padding: 10px 12px; overflow-x: auto; font-family: var(--mono); font-size: 12.5px; color: #d6f5ff; }
+
+    .chat-input-area { border-top: 1px solid var(--border); background: rgba(4, 10, 16, 0.96); padding: 10px 14px 12px; display: flex; flex-direction: column; gap: 8px; }
+    .attachment-tray { display: none; flex-wrap: wrap; gap: 8px; }
+    .attachment-tray.visible { display: flex; }
+    .attach-item { display: flex; align-items: center; gap: 6px; padding: 4px 8px; background: rgba(0, 255, 136, 0.1); border: 1px solid rgba(0, 255, 136, 0.4); color: var(--green); font-size: 11px; }
+    .input-row { display: flex; gap: 8px; align-items: flex-end; }
+    #chat-input { flex: 1; min-height: 44px; max-height: 160px; resize: vertical; background: #050c14; border: 1px solid var(--border); color: #ffffff; font-family: var(--sans); font-size: 14px; padding: 9px 12px; outline: none; }
+    .send-btn { height: 44px; padding: 0 20px; background: rgba(0, 243, 255, 0.16); border: 1px solid var(--cyan); color: #ffffff; font-family: var(--mono); font-weight: 700; font-size: 12px; cursor: pointer; }
+    .input-footer { display: flex; justify-content: space-between; font-size: 10px; color: var(--text-dim); flex-wrap: wrap; gap: 6px; }
+  </style>
+</head>
+<body>
+
+  <!-- =======================================================================
+       1. 一般公開版 認証画面（開いた瞬間から表示・毎回入力を強制）
+       ======================================================================= -->
+  <div id="auth-gate">
+    <div class="auth-card">
+      <h1 class="auth-title">// NEXUS_PORTAL // ACCESS GATE</h1>
+      <p class="auth-sub">セキュリティ保護のため、アクセスごとに毎回ユーザーネームとパスワードの入力が必要です。</p>
+
+      <div class="auth-tabs">
+        <button type="button" class="tab-btn active" id="tab-login">LOGIN (ログイン)</button>
+        <button type="button" class="tab-btn" id="tab-register">REGISTER (新規登録)</button>
+      </div>
+
+      <div class="auth-error" id="auth-error"></div>
+
+      <form id="auth-form">
+        <div class="form-field">
+          <label for="auth-username">USERNAME (半角英数字・_・- 3〜24文字)</label>
+          <input type="text" id="auth-username" autocomplete="off" required />
+        </div>
+
+        <div class="form-field">
+          <label for="auth-password">PASSWORD (6文字以上・他サイトと使い回さないでください)</label>
+          <input type="password" id="auth-password" autocomplete="new-password" required />
+        </div>
+
+        <!-- 新規登録時のみ表示される「最下部スクロール必須」の利用規約 -->
+        <div class="terms-wrap" id="terms-wrap" style="display:none;">
+          <div class="terms-header">
+            <span>利用規約および情報収集に関する重要事項（必ず最後までお読みください）</span>
+            <span id="terms-progress">0%</span>
+          </div>
+          <div class="terms-box" id="terms-box">
+            <h4>第1条（本サービスについて）</h4>
+            <p>本サイトは、ミニゲーム、Web閲覧プロキシ（Scramjet）、および利用者自身のAPIキーを用いたAIチャット機能を提供する実験的Webポータルです。</p>
+
+            <h4>第2条（収集・記録される情報と管理者による閲覧について）</h4>
+            <div class="terms-highlight">
+              <strong>【重要・必ずご確認ください】</strong><br>
+              本サービスにユーザー登録し利用する場合、運営・安全性維持・負荷管理のため、以下の情報がサーバーおよびデータベースに記録され、<strong>本サイトの管理者が一覧で確認できる状態</strong>になります。
+              <ul>
+                <li><strong>アカウント情報：</strong>登録ユーザーネーム、不可逆暗号化（ハッシュ化）されたパスワード（生パスワードは保存されません）、登録日時、最終アクセス日時</li>
+                <li><strong>Web閲覧履歴：</strong>プロキシブラウザを通じてアクセスした<strong>接続先ドメイン名および閲覧したURL履歴・アクセス時刻</strong></li>
+                <li><strong>通信量データ：</strong>ユーザーごとの送受信バイト数（総通信量）および接続回数</li>
+                <li><strong>不正・重複防止情報：</strong>接続元のIPアドレス、ブラウザ・端末から算出する識別ハッシュ（重複登録・制限回避の検知のため）</li>
+              </ul>
+            </div>
+
+            <h4>第3条（負荷制限・サイレント利用制限について）</h4>
+            <p>サーバーの安定性を守るため、短時間に過剰な通信負荷をかける行為や、同一端末から複数のアカウントを作成して制限を回避しようとする行為が検知された場合、<strong>管理者の判断または自動判定により、事前の通知なく通信速度の大幅な低下・接続制限等の利用制限措置（シャドウバン）</strong>を行う場合があります。</p>
+
+            <h4>第4条（Gemini APIキーの取り扱い）</h4>
+            <p>AIチャットおよびAIリーダー機能を利用する場合、利用者ご自身の Google AI Studio APIキーを入力していただきます。入力されたAPIキーは本サイトのサーバーには一切送信・保存されず、お使いのブラウザから Google のAPIサーバーへ直接送信されます。APIキーの管理および利用料金等は利用者ご自身の責任となります。</p>
+
+            <h4>第5条（禁止事項および免責）</h4>
+            <p>違法行為、他者への攻撃・迷惑行為、著作権侵害、銀行・SNS・重要アカウントへのプロキシ経由でのログイン入力は固く禁止します。本サービスの利用により生じたいかなる損害についても、運営者は責任を負いません。</p>
+
+            <p style="color:var(--green); font-weight:700; margin-top:16px;">
+              ▼ 最後までお読みいただきありがとうございました。下のチェックボックスから同意して登録へお進みください。
+            </p>
+          </div>
+          <label class="terms-agree-row" id="terms-agree-label" style="opacity:0.5; cursor:not-allowed;">
+            <input type="checkbox" id="terms-checkbox" disabled />
+            <span id="terms-agree-text">利用規約を一番下までスクロールすると同意できます</span>
+          </label>
+        </div>
+
+        <button type="submit" class="btn-cyber primary" id="auth-submit-btn" style="width:100%; padding:12px; font-size:13px; font-weight:700;">
+          LOGIN TO WORKSPACE
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <!-- =======================================================================
+       2. 画面B（ログイン直後から開始）
+       ======================================================================= -->
+  <div id="screen-b">
+    <header class="top-hud">
+      <div class="hud-left">
+        <div class="brand">
+          <span class="pulse-dot"></span>
+          <span>SYS://NEXUS_PUBLIC</span>
+        </div>
+        <div class="hud-meta">USER: <span id="hud-username">---</span></div>
+        <div class="hud-meta">TIME: <span id="hud-clock">--:--:--</span></div>
+        <div class="hud-meta">AI: <span id="hud-ai-status">STANDBY</span></div>
+      </div>
+      <div class="hud-controls">
+        <button type="button" class="btn-cyber" id="btn-reload-game">RELOAD GAME</button>
+        <button type="button" class="btn-cyber danger" id="btn-logout">LOGOUT</button>
+      </div>
+    </header>
+
+    <main class="workspace">
+      <!-- 画面Cステージ -->
+      <section class="cyber-frame">
+        <div class="panel-header">
+          <div class="stage-tabs">
+            <button type="button" class="tab-btn active" data-stage="game">01 // GAME</button>
+            <button type="button" class="tab-btn" data-stage="browser">02 // SCRAMJET BROWSER</button>
+            <button type="button" class="tab-btn" data-stage="reader">03 // AI READER</button>
+          </div>
+          <div style="display:flex; gap:6px; align-items:center;">
+            <span class="panel-badge" id="stage-status-badge">GAME ACTIVE</span>
+            <button type="button" class="btn-cyber" id="btn-expand-stage" style="padding:3px 9px;">EXPAND</button>
+          </div>
+        </div>
+
+        <div class="stage-viewport" id="stage-viewport">
+          <div class="stage-pane active" id="pane-game">
+            <iframe id="game-frame" title="BREACH // GRAZE"></iframe>
+          </div>
+
+          <div class="stage-pane" id="pane-browser">
+            <div class="browser-bar">
+              <button type="button" class="btn-cyber" id="br-back">◀</button>
+              <button type="button" class="btn-cyber" id="br-fwd">▶</button>
+              <button type="button" class="btn-cyber" id="br-reload">↻</button>
+              <input type="text" id="br-url-input" class="browser-input" placeholder="URL (例: https://www.google.com) または Google検索ワードを入力..." />
+              <select id="br-transport" class="cyber-select">
+                <option value="libcurl" selected>LIBCURL (安定)</option>
+                <option value="epoxy">EPOXY (高速)</option>
+              </select>
+              <button type="button" class="btn-cyber primary" id="br-go">GO</button>
+              <button type="button" class="btn-cyber amber" id="br-to-reader">AI READER</button>
+              <button type="button" class="btn-cyber danger" id="br-clear">CLEAR</button>
+            </div>
+
+            <div class="browser-subbar">
+              <div class="bookmark-list" id="bookmark-list"></div>
+              <div style="display:flex; gap:8px; align-items:center;">
+                <button type="button" class="btn-cyber" id="btn-toggle-bm-add" style="padding:2px 8px; font-size:10px;">★ +ADD</button>
+                <span style="color:var(--text-dim);" id="br-current-label">SCRAMJET 2.x // STANDBY</span>
+              </div>
+            </div>
+
+            <div class="bookmark-add-bar" id="bookmark-add-bar">
+              <span style="color:var(--cyan);">BOOKMARK:</span>
+              <input type="text" id="bm-name-input" placeholder="サイト名" style="width:150px;" />
+              <input type="text" id="bm-url-input" placeholder="https://..." style="flex:1; min-width:200px;" />
+              <button type="button" class="btn-cyber primary" id="bm-save-btn" style="padding:4px 12px;">SAVE</button>
+              <button type="button" class="btn-cyber" id="bm-cancel-btn" style="padding:4px 10px;">CANCEL</button>
+            </div>
+
+            <div class="scramjet-frame-wrap">
+              <iframe id="scramjet-frame" title="Scramjet Browser"></iframe>
+              <div class="proxy-placeholder" id="proxy-placeholder">
+                <h3 style="color:var(--cyan); margin:0;">// SCRAMJET 2.x + GOOGLE + BOOKMARKS</h3>
+                <p id="proxy-placeholder-msg" style="font-family:var(--sans); font-size:12.5px; color:#9ec0ce; max-width:560px;">
+                  URLまたは検索したいキーワードを入力して「GO」を押してください（キーワードは Google.com で検索されます）。
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <div class="stage-pane" id="pane-reader">
+            <div class="browser-bar">
+              <input type="text" id="rd-url-input" class="browser-input" placeholder="AIに読み取らせたいURLを入力..." />
+              <select id="rd-mode" class="cyber-select">
+                <option value="summary">要点まとめ＋解説</option>
+                <option value="full">詳細記事・翻訳リーダー</option>
+              </select>
+              <button type="button" class="btn-cyber primary" id="rd-fetch">READ WITH AI</button>
+              <button type="button" class="btn-cyber" id="rd-send-to-chat" disabled>チャットへ引用</button>
+            </div>
+            <div class="reader-body">
+              <div class="reader-status" id="reader-status">STANDBY // ご自身のAPIキーを下のチャット欄に入力してからご利用ください</div>
+              <div class="md-body" id="reader-content"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Gemini チャット（APIキー直接入力・安全版） -->
+      <section class="cyber-frame chat-shell" id="chat-shell">
+        <div class="panel-header">
+          <div class="panel-title">
+            <span id="chat-header-model">// NEURAL_LINK :: GEMINI-3.6-FLASH</span>
+            <span class="panel-badge" id="temp-badge" style="display:none; color:var(--amber); border-color:var(--amber);">TEMP (NO SAVE)</span>
+          </div>
+          <div style="display:flex; gap:6px; flex-wrap:wrap;">
+            <button type="button" class="btn-cyber amber" id="btn-temp-chat" style="padding:3px 9px;">TEMP CHAT: OFF</button>
+            <button type="button" class="btn-cyber" id="btn-history" style="padding:3px 9px;">HISTORY (0)</button>
+            <button type="button" class="btn-cyber" id="btn-new-chat" style="padding:3px 9px;">NEW CHAT</button>
+          </div>
+        </div>
+
+        <!-- ユーザー自身のAPIキー入力欄（サーバーには一切送信しません） -->
+        <div class="api-key-bar">
+          <span style="color:var(--green); font-weight:700;">YOUR GEMINI API KEY:</span>
+          <input type="password" id="user-api-key" placeholder="ご自身の Google AI Studio APIキーを入力（ブラウザから直接Googleへ通信します）" />
+          <label style="display:flex; align-items:center; gap:4px; color:var(--text-dim); cursor:pointer;">
+            <input type="checkbox" id="chk-remember-key" />
+            <span>このブラウザに保存</span>
+          </label>
+        </div>
+
+        <div class="chat-toolbar">
+          <label class="tool-group">
+            <span>MODEL:</span>
+            <select id="select-model" class="cyber-select model-select">
+              <option value="gemini-3.6-flash">Gemini 3.6 Flash (安定・高速)</option>
+              <option value="gemini-4-hydrogen">Gemini 4 Hydrogen (高推論)</option>
+            </select>
+          </label>
+          <label class="tool-group">
+            <span>THINKING:</span>
+            <select id="select-thinking" class="cyber-select"></select>
+          </label>
+        </div>
+
+        <div class="chat-body-wrap">
+          <div class="chat-messages" id="chat-messages"></div>
+          <div class="chat-history-panel" id="chat-history-panel">
+            <div class="history-panel-head">
+              <span style="color:var(--cyan); font-weight:700;">// SAVED CHAT SESSIONS</span>
+              <button type="button" class="btn-cyber" id="btn-close-history" style="padding:3px 9px;">CLOSE</button>
+            </div>
+            <div class="history-list" id="history-list"></div>
+          </div>
+        </div>
+
+        <div class="chat-input-area" id="chat-drop-zone">
+          <div class="attachment-tray" id="attachment-tray"></div>
+          <div class="input-row">
+            <textarea id="chat-input" rows="1" placeholder="メッセージを入力... (Enterで送信 / Shift+Enterで改行 / 画像貼り付け可)"></textarea>
+            <input type="file" id="file-picker" style="display:none" multiple />
+            <button type="button" class="btn-cyber" id="btn-attach" style="height:44px;">FILE</button>
+            <button type="button" class="send-btn" id="btn-send">SEND</button>
+            <button type="button" class="btn-cyber danger" id="btn-abort" style="height:44px; display:none;">ABORT</button>
+          </div>
+          <div class="input-footer">
+            <span id="turn-info">SESSION: NEW</span>
+            <span>APIキーはGoogle公式サーバーへ直接送信されます</span>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script>
+    (() => {
+      'use strict';
+
+      const INTERACTIONS_ENDPOINT = 'https://generativelanguage.googleapis.com/v1beta/interactions';
+      const MODEL_SPECS = {
+        'gemini-3.6-flash': {
+          displayName: 'Gemini 3.6 Flash',
+          headerTag: 'GEMINI-3.6-FLASH',
+          levels: [
+            { value: 'minimal', label: 'MINIMAL' },
+            { value: 'low', label: 'LOW (FAST)' },
+            { value: 'medium', label: 'MEDIUM' },
+            { value: 'high', label: 'HIGH' }
+          ],
+          defaultLevel: 'low'
+        },
+        'gemini-4-hydrogen': {
+          displayName: 'Gemini 4 Hydrogen',
+          headerTag: 'GEMINI-4-HYDROGEN',
+          levels: [
+            { value: 'low', label: 'LOW (FAST)' },
+            { value: 'medium', label: 'MEDIUM' },
+            { value: 'high', label: 'HIGH' },
+            { value: 'xhigh', label: 'XHIGH' }
+          ],
+          defaultLevel: 'low'
+        }
+      };
+
+      // =====================================================================
+      // 1. 端末識別子 & ブラウザ指紋生成（サブ垢対策用）
+      // =====================================================================
+      const DEVICE_KEY = 'nx_pub_dev_id_v1';
+      function getOrCreateDeviceId() {
+        try {
+          let id = localStorage.getItem(DEVICE_KEY);
+          if (!id) {
+            id = 'dev_' + Math.random().toString(36).slice(2) + Date.now().toString(36);
+            localStorage.setItem(DEVICE_KEY, id);
+          }
+          return id;
+        } catch {
+          return '';
+        }
+      }
+
+      async function computeFingerprintHash() {
+        try {
+          const canvas = document.createElement('canvas');
+          const ctx = canvas.getContext('2d');
+          let canvasSig = '';
+          if (ctx) {
+            ctx.textBaseline = 'top';
+            ctx.font = '14px monospace';
+            ctx.fillStyle = '#0af';
+            ctx.fillText('nexus-fp-2026', 2, 2);
+            canvasSig = canvas.toDataURL().slice(-40);
+          }
+          const raw = [
+            screen.width, screen.height, screen.colorDepth,
+            Intl.DateTimeFormat().resolvedOptions().timeZone || '',
+            navigator.language || '',
+            navigator.hardwareConcurrency || 0,
+            navigator.platform || '',
+            canvasSig
+          ].join('|');
+          const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(raw));
+          return Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, '0')).join('').slice(0, 32);
+        } catch {
+          return '';
+        }
+      }
+
+      // =====================================================================
+      // 2. 認証ゲート（毎回入力強制 ＋ スクロール完了必須利用規約）
+      // =====================================================================
+      const authGate = document.getElementById('auth-gate');
+      const screenB = document.getElementById('screen-b');
+      const tabLogin = document.getElementById('tab-login');
+      const tabRegister = document.getElementById('tab-register');
+      const authForm = document.getElementById('auth-form');
+      const authUsername = document.getElementById('auth-username');
+      const authPassword = document.getElementById('auth-password');
+      const authError = document.getElementById('auth-error');
+      const authSubmitBtn = document.getElementById('auth-submit-btn');
+      const termsWrap = document.getElementById('terms-wrap');
+      const termsBox = document.getElementById('terms-box');
+      const termsProgress = document.getElementById('terms-progress');
+      const termsCheckbox = document.getElementById('terms-checkbox');
+      const termsAgreeLabel = document.getElementById('terms-agree-label');
+      const termsAgreeText = document.getElementById('terms-agree-text');
+
+      let authMode = 'login';
+      let termsScrolledToBottom = false;
+      let authToken = ''; // メモリ内のみに保持（再読み込み・タブ閉じで消滅し毎回入力強制）
+      let currentUser = '';
+
+      function showAuthError(msg) {
+        authError.textContent = msg;
+        authError.classList.toggle('visible', Boolean(msg));
+      }
+
+      function updateTermsScrollProgress() {
+        const scrollable = termsBox.scrollHeight - termsBox.clientHeight;
+        if (scrollable <= 4) {
+          termsScrolledToBottom = true;
+          termsProgress.textContent = '100% (確認済み)';
+        } else {
+          const pct = Math.min(100, Math.round((termsBox.scrollTop / scrollable) * 100));
+          termsProgress.textContent = `${pct}%`;
+          if (termsBox.scrollTop + termsBox.clientHeight >= termsBox.scrollHeight - 8) {
+            termsScrolledToBottom = true;
+          }
+        }
+        if (termsScrolledToBottom) {
+          termsCheckbox.disabled = false;
+          termsAgreeLabel.style.opacity = '1';
+          termsAgreeLabel.style.cursor = 'pointer';
+          termsAgreeText.textContent = '上記すべての利用規約・情報収集に同意します';
+          termsProgress.style.color = 'var(--green)';
+        }
+      }
+
+      termsBox.addEventListener('scroll', updateTermsScrollProgress);
+
+      function setAuthMode(mode) {
+        authMode = mode;
+        showAuthError('');
+        tabLogin.classList.toggle('active', mode === 'login');
+        tabRegister.classList.toggle('active', mode === 'register');
+        termsWrap.style.display = mode === 'register' ? 'block' : 'none';
+        authSubmitBtn.textContent = mode === 'login' ? 'LOGIN TO WORKSPACE' : '同意して新規登録';
+        if (mode === 'register') {
+          termsScrolledToBottom = false;
+          termsCheckbox.checked = false;
+          termsCheckbox.disabled = true;
+          termsAgreeLabel.style.opacity = '0.5';
+          termsAgreeLabel.style.cursor = 'not-allowed';
+          termsAgreeText.textContent = '利用規約を一番下までスクロールすると同意できます';
+          termsProgress.style.color = 'var(--amber)';
+          termsBox.scrollTop = 0;
+          setTimeout(updateTermsScrollProgress, 50);
+        }
+      }
+
+      tabLogin.addEventListener('click', () => setAuthMode('login'));
+      tabRegister.addEventListener('click', () => setAuthMode('register'));
+
+      authForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        showAuthError('');
+
+        if (authMode === 'register' && (!termsScrolledToBottom || !termsCheckbox.checked)) {
+          showAuthError('利用規約を一番下までスクロールして読み、同意チェックを入れてください。');
+          return;
+        }
+
+        authSubmitBtn.disabled = true;
+        try {
+          const deviceId = getOrCreateDeviceId();
+          const fingerprintHash = await computeFingerprintHash();
+          const endpoint = authMode === 'login' ? '/api/auth/login' : '/api/auth/register';
+          const res = await fetch(endpoint, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              username: authUsername.value.trim(),
+              password: authPassword.value,
+              agreedTerms: termsCheckbox.checked,
+              deviceId,
+              fingerprintHash
+            })
+          });
+          const data = await res.json();
+          if (!res.ok) throw new Error(data.error || '認証に失敗しました。');
+
+          authToken = data.token;
+          currentUser = data.username;
+          authPassword.value = '';
+          enterWorkspace();
+        } catch (err) {
+          showAuthError(err.message);
+        } finally {
+          authSubmitBtn.disabled = false;
+        }
+      });
+
+      function enterWorkspace() {
+        authGate.classList.add('hidden');
+        screenB.classList.add('active');
+        document.getElementById('hud-username').textContent = currentUser;
+        document.getElementById('game-frame').src = '/game.html';
+        loadBookmarks();
+        loadSavedThreads();
+        renderCurrentThread();
+      }
+
+      document.getElementById('btn-logout').addEventListener('click', async () => {
+        if (authToken) {
+          try { await fetch('/api/auth/logout', { method: 'POST', headers: { 'x-auth-token': authToken } }); } catch {}
+        }
+        location.reload();
+      });
+
+      // =====================================================================
+      // 3. HUD時計 & ステージタブ
+      // =====================================================================
+      setInterval(() => {
+        document.getElementById('hud-clock').textContent = new Date().toTimeString().slice(0, 8);
+      }, 1000);
+
+      const stageViewport = document.getElementById('stage-viewport');
+      const stageStatusBadge = document.getElementById('stage-status-badge');
+      const stageTabs = document.querySelectorAll('.tab-btn[data-stage]');
+      const stagePanes = {
+        game: document.getElementById('pane-game'),
+        browser: document.getElementById('pane-browser'),
+        reader: document.getElementById('pane-reader')
+      };
+
+      function switchStageTab(name) {
+        stageTabs.forEach((b) => b.classList.toggle('active', b.dataset.stage === name));
+        Object.entries(stagePanes).forEach(([k, p]) => p.classList.toggle('active', k === name));
+        stageStatusBadge.textContent = name === 'game' ? 'GAME ACTIVE' : (name === 'browser' ? 'SCRAMJET' : 'AI READER');
+      }
+
+      stageTabs.forEach((b) => b.addEventListener('click', () => switchStageTab(b.dataset.stage)));
+      document.getElementById('btn-reload-game').addEventListener('click', () => {
+        document.getElementById('game-frame').src = '/game.html';
+        switchStageTab('game');
+      });
+      document.getElementById('btn-expand-stage').addEventListener('click', (e) => {
+        const exp = stageViewport.classList.toggle('expanded');
+        e.target.textContent = exp ? 'SHRINK' : 'EXPAND';
+      });
+
+      // =====================================================================
+      // 4. Scramjet + Google検索 + 永続ブックマーク + 履歴ログ送信
+      // =====================================================================
+      const brUrlInput = document.getElementById('br-url-input');
+      const brTransportSelect = document.getElementById('br-transport');
+      const brCurrentLabel = document.getElementById('br-current-label');
+      const proxyPlaceholder = document.getElementById('proxy-placeholder');
+      const proxyPlaceholderMsg = document.getElementById('proxy-placeholder-msg');
+      const scramjetIframe = document.getElementById('scramjet-frame');
+
+      const bookmarkListEl = document.getElementById('bookmark-list');
+      const bookmarkAddBar = document.getElementById('bookmark-add-bar');
+      const bmNameInput = document.getElementById('bm-name-input');
+      const bmUrlInput = document.getElementById('bm-url-input');
+
+      const DEFAULT_BOOKMARKS = [
+        { name: 'Google', url: 'https://www.google.com/' },
+        { name: 'Wikipedia', url: 'https://ja.wikipedia.org/wiki/メインページ' },
+        { name: 'Hacker News', url: 'https://news.ycombinator.com/' },
+        { name: 'Qiita', url: 'https://qiita.com/' }
+      ];
+      let bookmarks = [];
+
+      function getBmStorageKey() {
+        return `nx_pub_bookmarks_${currentUser || 'anon'}`;
+      }
+
+      function loadBookmarks() {
+        try {
+          const raw = localStorage.getItem(getBmStorageKey());
+          bookmarks = raw !== null ? JSON.parse(raw) : [...DEFAULT_BOOKMARKS];
+          if (raw === null) localStorage.setItem(getBmStorageKey(), JSON.stringify(bookmarks));
+        } catch {
+          bookmarks = [...DEFAULT_BOOKMARKS];
+        }
+        renderBookmarks();
+      }
+
+      function saveBookmarks() {
+        try { localStorage.setItem(getBmStorageKey(), JSON.stringify(bookmarks)); } catch {}
+      }
+
+      function renderBookmarks() {
+        bookmarkListEl.innerHTML = '';
+        const lbl = document.createElement('span');
+        lbl.style.color = 'var(--text-dim)';
+        lbl.textContent = 'BOOKMARKS:';
+        bookmarkListEl.appendChild(lbl);
+
+        bookmarks.forEach((bm, idx) => {
+          const chip = document.createElement('div');
+          chip.className = 'bookmark-chip';
+          const go = document.createElement('button');
+          go.type = 'button';
+          go.className = 'bookmark-go-btn';
+          go.textContent = bm.name;
+          go.addEventListener('click', () => {
+            switchStageTab('browser');
+            navigateScramjet(bm.url);
+          });
+          const del = document.createElement('button');
+          del.type = 'button';
+          del.className = 'bookmark-del-btn';
+          del.textContent = '×';
+          del.addEventListener('click', () => {
+            bookmarks.splice(idx, 1);
+            saveBookmarks();
+            renderBookmarks();
+          });
+          chip.appendChild(go);
+          chip.appendChild(del);
+          bookmarkListEl.appendChild(chip);
+        });
+      }
+
+      document.getElementById('btn-toggle-bm-add').addEventListener('click', () => {
+        const open = !bookmarkAddBar.classList.contains('visible');
+        bookmarkAddBar.classList.toggle('visible', open);
+        if (open) {
+          const u = currentBrowsedUrl || normalizeInputToUrl(brUrlInput.value) || 'https://www.google.com/';
+          bmUrlInput.value = u;
+          try { bmNameInput.value = new URL(u).hostname.replace(/^www\./, ''); } catch { bmNameInput.value = ''; }
+        }
+      });
+      document.getElementById('bm-cancel-btn').addEventListener('click', () => bookmarkAddBar.classList.remove('visible'));
+      document.getElementById('bm-save-btn').addEventListener('click', () => {
+        let u = bmUrlInput.value.trim();
+        if (!u) return;
+        if (!/^https?:\/\//i.test(u)) u = 'https://' + u;
+        let n = bmNameInput.value.trim();
+        if (!n) { try { n = new URL(u).hostname.replace(/^www\./, ''); } catch { n = u.slice(0, 18); } }
+        bookmarks.push({ name: n, url: u });
+        saveBookmarks();
+        renderBookmarks();
+        bookmarkAddBar.classList.remove('visible');
+      });
+
+      let scramjetController = null;
+      let scramjetFrameObj = null;
+      let scramjetBootPromise = null;
+      let activeTransportType = null;
+      let currentBrowsedUrl = '';
+      let keepaliveTimer = null;
+
+      function normalizeInputToUrl(raw) {
+        const val = raw.trim();
+        if (!val) return '';
+        if (/^https?:\/\//i.test(val)) return val;
+        if (!/\s/.test(val) && /^[a-z0-9-]+(\.[a-z0-9-]+)+/i.test(val)) return 'https://' + val;
+        return `https://www.google.com/search?q=${encodeURIComponent(val)}`;
+      }
+
+      async function createTransport(kind) {
+        const wispProto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+        const wispUrl = `${wispProto}//${location.host}/wisp/?token=${encodeURIComponent(authToken)}`;
+        if (kind === 'epoxy') {
+          const mod = await import('/epoxy/index.mjs');
+          return new (mod.default || mod.EpoxyClient)({ wisp: wispUrl });
+        } else {
+          const mod = await import('/libcurl/index.mjs');
+          return new (mod.default || mod.LibcurlClient)({ wisp: wispUrl });
+        }
+      }
+
+      async function ensureScramjetReady() {
+        if (scramjetFrameObj) return scramjetFrameObj;
+        if (scramjetBootPromise) return scramjetBootPromise;
+
+        scramjetBootPromise = (async () => {
+          const api = globalThis.$scramjetController;
+          const utils = globalThis.$scramjetUtils;
+          const reg = await navigator.serviceWorker.register('/sw.js', { scope: '/' });
+          await navigator.serviceWorker.ready;
+          let sw = navigator.serviceWorker.controller || reg.active || reg.waiting || reg.installing;
+          if (sw.state !== 'activated') {
+            await new Promise((res) => sw.addEventListener('statechange', () => sw.state === 'activated' && res()));
+          }
+          sw = navigator.serviceWorker.controller || reg.active || sw;
+
+          if (keepaliveTimer) clearInterval(keepaliveTimer);
+          keepaliveTimer = setInterval(() => { try { sw.postMessage('keepalive'); } catch {} }, 15000);
+
+          const kind = brTransportSelect.value || 'libcurl';
+          const transport = await createTransport(kind);
+          activeTransportType = kind;
+
+          scramjetController = new api.Controller({
+            serviceworker: sw,
+            transport,
+            config: {
+              prefix: '/~/sj/',
+              scramjetPath: '/scram/scramjet.js',
+              wasmPath: '/scram/scramjet.wasm',
+              injectPath: '/controller/controller.inject.js'
+            }
+          });
+          await scramjetController.wait();
+
+          const ev = new utils.EventHandlerPlugin();
+          ev.addEventToCapture('click');
+          ev.addEventToCapture('auxclick');
+
+          scramjetFrameObj = scramjetController.createFrame(scramjetIframe, {
+            plugins: [
+              new utils.HttpCachePlugin(),
+              ev,
+              new utils.LinkHandlerPlugin((url) => scramjetFrameObj && url && scramjetFrameObj.go(String(url))),
+              new utils.UrlWatcherPlugin((url) => {
+                const u = String(url);
+                if (u === currentBrowsedUrl) return;
+                currentBrowsedUrl = u;
+                brUrlInput.value = u;
+                brCurrentLabel.textContent = `CONNECTED [${activeTransportType.toUpperCase()}]: ${u.slice(0, 65)}`;
+                if (authToken) {
+                  fetch('/api/log-nav', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'x-auth-token': authToken },
+                    body: JSON.stringify({ url: u })
+                  }).catch(() => {});
+                }
+              }),
+              new utils.CatchEscapedLinksPlugin((u) => {
+                setTimeout(() => scramjetFrameObj && u && scramjetFrameObj.go(String(u)), 15);
+                return new URL('/_stay', location.origin);
+              })
+            ]
+          });
+          return scramjetFrameObj;
+        })();
+
+        try { return await scramjetBootPromise; } catch (e) { scramjetBootPromise = null; throw e; }
+      }
+
+      async function navigateScramjet(raw) {
+        const url = normalizeInputToUrl(raw);
+        if (!url) return;
+        try {
+          const frame = await ensureScramjetReady();
+          proxyPlaceholder.classList.add('hidden');
+          currentBrowsedUrl = url;
+          brUrlInput.value = url;
+          frame.go(url);
+          fetch('/api/log-nav', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'x-auth-token': authToken },
+            body: JSON.stringify({ url })
+          }).catch(() => {});
+        } catch (err) {
+          proxyPlaceholder.classList.remove('hidden');
+          proxyPlaceholderMsg.textContent = `起動エラー: ${err.message}`;
+        }
+      }
+
+      brTransportSelect.addEventListener('change', async () => {
+        if (!scramjetController || brTransportSelect.value === activeTransportType) return;
+        const t = await createTransport(brTransportSelect.value);
+        scramjetController.setTransport(t);
+        activeTransportType = brTransportSelect.value;
+        if (currentBrowsedUrl && scramjetFrameObj) scramjetFrameObj.reload();
+      });
+
+      document.getElementById('br-go').addEventListener('click', () => navigateScramjet(brUrlInput.value));
+      brUrlInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); navigateScramjet(brUrlInput.value); }
+      });
+      document.getElementById('br-back').addEventListener('click', () => scramjetFrameObj?.back());
+      document.getElementById('br-fwd').addEventListener('click', () => scramjetFrameObj?.forward());
+      document.getElementById('br-reload').addEventListener('click', () => scramjetFrameObj?.reload());
+      document.getElementById('br-clear').addEventListener('click', () => {
+        currentBrowsedUrl = '';
+        brUrlInput.value = '';
+        scramjetIframe.src = 'about:blank';
+        proxyPlaceholder.classList.remove('hidden');
+      });
+
+      // =====================================================================
+      // 5. Gemini チャット & AI リーダー（ユーザー自身のAPIキーから直接通信）
+      // =====================================================================
+      const userApiKeyEl = document.getElementById('user-api-key');
+      const chkRememberKey = document.getElementById('chk-remember-key');
+      const selectModel = document.getElementById('select-model');
+      const selectThinking = document.getElementById('select-thinking');
+      const chatMessagesEl = document.getElementById('chat-messages');
+      const chatInputEl = document.getElementById('chat-input');
+      const btnSend = document.getElementById('btn-send');
+      const btnAbort = document.getElementById('btn-abort');
+      const btnTempChat = document.getElementById('btn-temp-chat');
+      const tempBadge = document.getElementById('temp-badge');
+      const btnHistory = document.getElementById('btn-history');
+      const chatHistoryPanel = document.getElementById('chat-history-panel');
+      const historyListEl = document.getElementById('history-list');
+      const chatShellEl = document.getElementById('chat-shell');
+      const hudAiStatus = document.getElementById('hud-ai-status');
+      const turnInfoEl = document.getElementById('turn-info');
+      const filePicker = document.getElementById('file-picker');
+      const attachmentTray = document.getElementById('attachment-tray');
+
+      try {
+        const savedKey = localStorage.getItem('nx_pub_user_apikey');
+        if (savedKey) { userApiKeyEl.value = savedKey; chkRememberKey.checked = true; }
+      } catch {}
+
+      function syncApiKeyStorage() {
+        try {
+          if (chkRememberKey.checked && userApiKeyEl.value.trim()) {
+            localStorage.setItem('nx_pub_user_apikey', userApiKeyEl.value.trim());
+          } else {
+            localStorage.removeItem('nx_pub_user_apikey');
+          }
+        } catch {}
+      }
+      chkRememberKey.addEventListener('change', syncApiKeyStorage);
+      userApiKeyEl.addEventListener('input', syncApiKeyStorage);
+
+      function syncThinkingOptions(modelId) {
+        const spec = MODEL_SPECS[modelId] || MODEL_SPECS['gemini-3.6-flash'];
+        const prev = selectThinking.value;
+        selectThinking.innerHTML = '';
+        for (const l of spec.levels) {
+          const o = document.createElement('option');
+          o.value = l.value; o.textContent = l.label;
+          selectThinking.appendChild(o);
+        }
+        const ok = spec.levels.map((l) => l.value);
+        selectThinking.value = ok.includes(prev) ? prev : spec.defaultLevel;
+        document.getElementById('chat-header-model').textContent = `// NEURAL_LINK :: ${spec.headerTag}`;
+      }
+      syncThinkingOptions(selectModel.value);
+      selectModel.addEventListener('change', () => syncThinkingOptions(selectModel.value));
+
+      function escapeHtml(s) {
+        return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+      }
+
+      function renderMarkdown(rawText) {
+        const blocks = [];
+        const prep = rawText.replace(/\r\n/g, '\n').replace(/```([a-zA-Z0-9_+-]*)\n([\s\S]*?)```/g, (_, l, c) => {
+          blocks.push({ l: l || 'code', c: c.replace(/\n$/, '') });
+          return `\n@@CB_${blocks.length - 1}@@\n`;
+        });
+        let html = escapeHtml(prep).replace(/`([^`\n]+)`/g, '<code class="md-inline-code">$1</code>').replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+        const lines = html.split('\n').map((line) => {
+          const m = line.trim().match(/^@@CB_(\d+)@@$/);
+          if (m) {
+            const b = blocks[Number(m[1])];
+            const id = 'c_' + Math.random().toString(36).slice(2, 9);
+            return `<div class="code-block-wrap"><div class="code-block-head"><span>${escapeHtml(b.l)}</span><button type="button" class="copy-code-btn" data-copy="${id}">COPY</button></div><pre id="${id}"><code>${escapeHtml(b.c)}</code></pre></div>`;
+          }
+          return line.trim() === '' ? '<div style="height:6px;"></div>' : `<p>${line}</p>`;
+        });
+        return `<div class="md-body">${lines.join('')}</div>`;
+      }
+
+      document.addEventListener('click', async (e) => {
+        const btn = e.target.closest('.copy-code-btn');
+        if (!btn) return;
+        const pre = document.getElementById(btn.dataset.copy);
+        if (pre) { try { await navigator.clipboard.writeText(pre.textContent); btn.textContent = 'OK'; } catch {} }
+      });
+
+      // チャット履歴（ユーザーごとに分離保存）& 一時チャット
+      let savedThreads = [];
+      let activeThreadId = null;
+      let isTempMode = false;
+      let tempMessages = [];
+      let tempPrevId = null;
+      let tempLastModel = null;
+      let pendingAttachments = [];
+      let isGenerating = false;
+      let activeAbort = null;
+
+      function getThreadKeys() {
+        const u = currentUser || 'anon';
+        return { list: `nx_pub_chats_${u}`, active: `nx_pub_active_${u}` };
+      }
+
+      function loadSavedThreads() {
+        const k = getThreadKeys();
+        try {
+          savedThreads = JSON.parse(localStorage.getItem(k.list) || '[]');
+          const lastId = localStorage.getItem(k.active);
+          activeThreadId = (lastId && savedThreads.some((t) => t.id === lastId)) ? lastId : (savedThreads[0]?.id || null);
+        } catch { savedThreads = []; activeThreadId = null; }
+        btnHistory.textContent = `HISTORY (${savedThreads.length})`;
+      }
+
+      function persistThreads() {
+        const k = getThreadKeys();
+        try {
+          savedThreads = savedThreads.slice(0, 30);
+          localStorage.setItem(k.list, JSON.stringify(savedThreads));
+          if (activeThreadId) localStorage.setItem(k.active, activeThreadId);
+          else localStorage.removeItem(k.active);
+        } catch {}
+        btnHistory.textContent = `HISTORY (${savedThreads.length})`;
+      }
+
+      function getActiveThread() {
+        return isTempMode ? null : (savedThreads.find((t) => t.id === activeThreadId) || null);
+      }
+
+      function getCurrentMsgs() {
+        return isTempMode ? tempMessages : (getActiveThread()?.messages || []);
+      }
+
+      function appendMessage(role, text, opts = {}) {
+        const row = document.createElement('div');
+        row.className = `msg-row ${role}${opts.isError ? ' error' : ''}`;
+        const meta = document.createElement('div');
+        meta.className = 'msg-meta';
+        meta.textContent = role === 'user' ? `YOU // ${opts.timeStr || ''}` : (role === 'ai' ? `${opts.modelId || 'GEMINI'} // ${opts.timeStr || ''}` : 'SYSTEM');
+        const bubble = document.createElement('div');
+        bubble.className = 'msg-bubble';
+        const content = document.createElement('div');
+        if (role === 'ai') content.innerHTML = renderMarkdown(text);
+        else { content.style.whiteSpace = 'pre-wrap'; content.textContent = text; }
+        bubble.appendChild(content);
+
+        if (opts.retryCtx) {
+          const bar = document.createElement('div');
+          bar.className = 'retry-action-bar';
+          const rBtn = document.createElement('button');
+          rBtn.type = 'button'; rBtn.className = 'btn-cyber primary'; rBtn.textContent = '↻ 再試行';
+          rBtn.addEventListener('click', () => { row.remove(); executeRequest(opts.retryCtx, { isRetry: true }); });
+          bar.appendChild(rBtn);
+          if (opts.failedModel !== 'gemini-3.6-flash') {
+            const fBtn = document.createElement('button');
+            fBtn.type = 'button'; fBtn.className = 'btn-cyber amber'; fBtn.textContent = '⚡ 3.6 Flashで再試行';
+            fBtn.addEventListener('click', () => {
+              selectModel.value = 'gemini-3.6-flash';
+              syncThinkingOptions('gemini-3.6-flash');
+              row.remove();
+              executeRequest(opts.retryCtx, { isRetry: true });
+            });
+            bar.appendChild(fBtn);
+          }
+          bubble.appendChild(bar);
+        }
+
+        row.appendChild(meta);
+        row.appendChild(bubble);
+        chatMessagesEl.appendChild(row);
+        chatMessagesEl.scrollTop = chatMessagesEl.scrollHeight;
+        return row;
+      }
+
+      function renderCurrentThread() {
+        chatMessagesEl.innerHTML = '';
+        appendMessage('sys', isTempMode
+          ? '[一時チャット] この会話はブラウザに保存されません。'
+          : '通常チャット（会話は自動保存され、次回ログイン時に再開できます）。上の欄にあなたの Gemini APIキーを入れて送信してください。');
+        for (const m of getCurrentMsgs()) {
+          appendMessage(m.role, m.text, { modelId: m.modelId, timeStr: m.timeStr });
+        }
+        const cnt = getCurrentMsgs().filter((m) => m.role === 'user').length;
+        turnInfoEl.textContent = isTempMode ? `TEMP SESSION (${cnt} TURNS)` : `SAVED SESSION (${cnt} TURNS)`;
+      }
+
+      btnTempChat.addEventListener('click', () => {
+        if (isGenerating) return;
+        isTempMode = !isTempMode;
+        tempMessages = []; tempPrevId = null; tempLastModel = null;
+        chatShellEl.classList.toggle('temp-mode', isTempMode);
+        tempBadge.style.display = isTempMode ? 'inline-block' : 'none';
+        btnTempChat.classList.toggle('active', isTempMode);
+        btnTempChat.textContent = isTempMode ? 'TEMP CHAT: ON' : 'TEMP CHAT: OFF';
+        chatHistoryPanel.classList.remove('open');
+        renderCurrentThread();
+      });
+
+      document.getElementById('btn-new-chat').addEventListener('click', () => {
+        if (isGenerating) return;
+        chatHistoryPanel.classList.remove('open');
+        if (isTempMode) { tempMessages = []; tempPrevId = null; tempLastModel = null; }
+        else { activeThreadId = null; persistThreads(); }
+        renderCurrentThread();
+      });
+
+      btnHistory.addEventListener('click', () => {
+        const open = chatHistoryPanel.classList.toggle('open');
+        if (!open) return;
+        historyListEl.innerHTML = '';
+        if (savedThreads.length === 0) {
+          historyListEl.innerHTML = '<div style="color:#7393a3; padding:16px;">保存された履歴はありません。</div>';
+          return;
+        }
+        savedThreads.forEach((t, idx) => {
+          const item = document.createElement('div');
+          item.className = 'history-item' + (!isTempMode && t.id === activeThreadId ? ' current' : '');
+          item.innerHTML = `<div><div class="history-item-title">${escapeHtml(t.title)}</div><div class="history-item-meta">${new Date(t.updatedAt).toLocaleString()}</div></div>`;
+          const del = document.createElement('button');
+          del.type = 'button'; del.className = 'btn-cyber danger'; del.textContent = 'DEL';
+          del.addEventListener('click', (e) => {
+            e.stopPropagation();
+            savedThreads.splice(idx, 1);
+            if (t.id === activeThreadId) activeThreadId = savedThreads[0]?.id || null;
+            persistThreads();
+            btnHistory.click(); btnHistory.click();
+            if (!isTempMode) renderCurrentThread();
+          });
+          item.addEventListener('click', () => {
+            isTempMode = false;
+            chatShellEl.classList.remove('temp-mode');
+            tempBadge.style.display = 'none';
+            btnTempChat.classList.remove('active');
+            btnTempChat.textContent = 'TEMP CHAT: OFF';
+            activeThreadId = t.id;
+            persistThreads();
+            chatHistoryPanel.classList.remove('open');
+            renderCurrentThread();
+          });
+          item.appendChild(del);
+          historyListEl.appendChild(item);
+        });
+      });
+      document.getElementById('btn-close-history').addEventListener('click', () => chatHistoryPanel.classList.remove('open'));
+
+      // ファイル・画像添付
+      function renderAttachments() {
+        attachmentTray.innerHTML = '';
+        attachmentTray.classList.toggle('visible', pendingAttachments.length > 0);
+        pendingAttachments.forEach((a, i) => {
+          const d = document.createElement('div');
+          d.className = 'attach-item';
+          d.textContent = a.name + ' ';
+          const b = document.createElement('button'); b.type = 'button'; b.textContent = '×'; b.style.cssText = 'background:none;border:none;color:var(--pink);cursor:pointer;';
+          b.addEventListener('click', () => { pendingAttachments.splice(i, 1); renderAttachments(); });
+          d.appendChild(b); attachmentTray.appendChild(d);
+        });
+      }
+      function handleFiles(files) {
+        for (const f of files) {
+          const r = new FileReader();
+          if (f.type.startsWith('image/')) {
+            r.onload = () => { pendingAttachments.push({ kind: 'image', name: f.name || 'img.png', mimeType: f.type, data: r.result.split(',')[1] }); renderAttachments(); };
+            r.readAsDataURL(f);
+          } else if (f.size <= 512 * 1024) {
+            r.onload = () => { pendingAttachments.push({ kind: 'text', name: f.name, data: r.result }); renderAttachments(); };
+            r.readAsText(f);
+          }
+        }
+      }
+      document.getElementById('btn-attach').addEventListener('click', () => filePicker.click());
+      filePicker.addEventListener('change', () => { handleFiles(filePicker.files); filePicker.value = ''; });
+      chatInputEl.addEventListener('paste', (e) => {
+        const imgs = Array.from(e.clipboardData?.items || []).filter((i) => i.kind === 'file' && i.type.startsWith('image/')).map((i) => i.getAsFile()).filter(Boolean);
+        if (imgs.length) handleFiles(imgs);
+      });
+
+      function sendChat() {
+        if (isGenerating) return;
+        const apiKey = userApiKeyEl.value.trim();
+        if (!apiKey) {
+          appendMessage('sys', '上の「YOUR GEMINI API KEY」欄にご自身の APIキーを入力してください。', { isError: true });
+          return;
+        }
+        const text = chatInputEl.value.trim();
+        if (!text && pendingAttachments.length === 0) return;
+
+        const atts = [...pendingAttachments];
+        pendingAttachments = [];
+        renderAttachments();
+        chatInputEl.value = '';
+        const timeStr = new Date().toTimeString().slice(0, 8);
+        const disp = text || '(添付送信)';
+        appendMessage('user', disp, { timeStr });
+
+        if (isTempMode) {
+          tempMessages.push({ role: 'user', text: disp, timeStr });
+        } else {
+          let th = getActiveThread();
+          if (!th) {
+            th = { id: 'c_' + Date.now(), title: disp.slice(0, 26), updatedAt: Date.now(), previousInteractionId: null, lastModelId: selectModel.value, messages: [] };
+            savedThreads.unshift(th);
+            activeThreadId = th.id;
+          } else {
+            savedThreads = [th, ...savedThreads.filter((x) => x.id !== th.id)];
+          }
+          th.updatedAt = Date.now();
+          th.messages.push({ role: 'user', text: disp, timeStr });
+          persistThreads();
+        }
+        executeRequest({ rawText: text, attachments: atts });
+      }
+
+      async function executeRequest(ctx, { isRetry = false, forceNoPrev = false } = {}) {
+        const apiKey = userApiKeyEl.value.trim();
+        const modelId = selectModel.value;
+        const th = getActiveThread();
+        const prevId = isTempMode ? tempPrevId : th?.previousInteractionId;
+        const lastM = isTempMode ? tempLastModel : th?.lastModelId;
+        const usePrev = Boolean(prevId) && !forceNoPrev && (!lastM || lastM === modelId);
+
+        let bodyText = ctx.rawText;
+        if (!usePrev && getCurrentMsgs().length > 1) {
+          const past = getCurrentMsgs().slice(0, -1).slice(-10).map((m) => `${m.role === 'user' ? 'User' : 'AI'}: ${m.text}`).join('\n\n');
+          bodyText = `[これまでの会話]\n${past}\n\n[質問]\n${bodyText}`;
+        }
+        const imgs = [];
+        for (const a of ctx.attachments) {
+          if (a.kind === 'text') bodyText += `\n\n--- ${a.name} ---\n\`\`\`\n${a.data}\n\`\`\``;
+          else imgs.push({ type: 'image', data: a.data, mime_type: a.mimeType });
+        }
+
+        const payload = {
+          model: modelId,
+          input: imgs.length ? [{ type: 'text', text: bodyText || '画像を解析してください' }, ...imgs] : bodyText,
+          generation_config: { thinking_level: selectThinking.value }
+        };
+        if (usePrev) payload.previous_interaction_id = prevId;
+
+        isGenerating = true;
+        btnSend.disabled = true;
+        btnAbort.style.display = 'inline-block';
+        hudAiStatus.textContent = 'THINKING...';
+        const loading = appendMessage('sys', `${modelId} 応答待機中...`);
+        activeAbort = new AbortController();
+
+        try {
+          const res = await fetch(INTERACTIONS_ENDPOINT, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
+            body: JSON.stringify(payload),
+            signal: activeAbort.signal
+          });
+          const data = await res.json();
+          if (!res.ok) {
+            if (usePrev && !forceNoPrev && (res.status === 400 || res.status === 404)) {
+              loading.remove(); isGenerating = false; btnSend.disabled = false; btnAbort.style.display = 'none';
+              return executeRequest(ctx, { isRetry: true, forceNoPrev: true });
+            }
+            throw new Error(data.error?.message || `HTTP ${res.status}`);
+          }
+          let reply = '';
+          for (const st of (data.steps || [])) {
+            if (st.type === 'model_output') for (const b of (st.content || [])) if (b.text) reply += b.text;
+          }
+          reply = reply.trim() || '(応答なし)';
+          const timeStr = new Date().toTimeString().slice(0, 8);
+          if (isTempMode) {
+            if (data.id) tempPrevId = data.id;
+            tempLastModel = modelId;
+            tempMessages.push({ role: 'ai', text: reply, modelId, timeStr });
+          } else if (th) {
+            if (data.id) th.previousInteractionId = data.id;
+            th.lastModelId = modelId;
+            th.updatedAt = Date.now();
+            th.messages.push({ role: 'ai', text: reply, modelId, timeStr });
+            persistThreads();
+          }
+          loading.remove();
+          appendMessage('ai', reply, { modelId, timeStr });
+          hudAiStatus.textContent = 'ONLINE';
+        } catch (err) {
+          loading.remove();
+          appendMessage('sys', `エラー: ${err.message}`, { isError: true, failedModel: modelId, retryCtx: ctx });
+          hudAiStatus.textContent = 'ERROR';
+        } finally {
+          activeAbort = null; isGenerating = false; btnSend.disabled = false; btnAbort.style.display = 'none';
+        }
+      }
+
+      btnSend.addEventListener('click', sendChat);
+      btnAbort.addEventListener('click', () => activeAbort?.abort());
+      chatInputEl.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); sendChat(); }
+      });
+
+      // AI Reader
+      const rdUrl = document.getElementById('rd-url-input');
+      const rdMode = document.getElementById('rd-mode');
+      const rdStatus = document.getElementById('reader-status');
+      const rdContent = document.getElementById('reader-content');
+      const rdSendBtn = document.getElementById('rd-send-to-chat');
+      let lastRdText = '';
+
+      document.getElementById('br-to-reader').addEventListener('click', () => {
+        const u = currentBrowsedUrl || normalizeInputToUrl(brUrlInput.value);
+        switchStageTab('reader');
+        if (u) { rdUrl.value = u; runReader(); }
+      });
+
+      async function runReader() {
+        const apiKey = userApiKeyEl.value.trim();
+        const u = rdUrl.value.trim();
+        if (!apiKey) { rdStatus.textContent = '下のチャット欄にあなたのAPIキーを入力してください。'; return; }
+        if (!u) return;
+        const target = /^https?:\/\//i.test(u) ? u : 'https://' + u;
+        rdStatus.textContent = 'READING...';
+        try {
+          const res = await fetch(INTERACTIONS_ENDPOINT, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
+            body: JSON.stringify({
+              model: selectModel.value,
+              input: rdMode.value === 'summary' ? `日本語で要点をまとめてください: ${target}` : `日本語で記事内容を読みやすく整形してください: ${target}`,
+              tools: [{ type: 'url_context' }],
+              generation_config: { thinking_level: selectThinking.value }
+            })
+          });
+          const data = await res.json();
+          if (!res.ok) throw new Error(data.error?.message || res.status);
+          let txt = '';
+          for (const st of (data.steps || [])) if (st.type === 'model_output') for (const b of (st.content || [])) if (b.text) txt += b.text;
+          lastRdText = txt.trim();
+          rdStatus.textContent = `COMPLETED: ${target}`;
+          rdContent.innerHTML = renderMarkdown(lastRdText);
+          rdSendBtn.disabled = false;
+        } catch (err) {
+          rdStatus.textContent = `ERROR: ${err.message}`;
+        }
+      }
+      document.getElementById('rd-fetch').addEventListener('click', runReader);
+      rdSendBtn.addEventListener('click', () => {
+        if (lastRdText) { chatInputEl.value = `以下について質問:\n${lastRdText.slice(0, 3000)}\n\n`; chatInputEl.focus(); }
+      });
+    })();
+  </script>
+</body>
+</html>

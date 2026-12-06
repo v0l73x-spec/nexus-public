@@ -1,0 +1,345 @@
+import crypto from "node:crypto";
+import pg from "pg";
+
+const { Pool } = pg;
+
+let pool = null;
+
+function createCleanDatabaseConfig() {
+  const raw = (process.env.DATABASE_URL || "").trim();
+  if (!raw) {
+    throw new Error("環境変数 DATABASE_URL が設定されていません。Neon の接続URLを設定してください。");
+  }
+  const u = new URL(raw);
+  // pg v8 との sslmode 警告を避けつつ確実に TLS 接続する
+  u.searchParams.delete("sslmode");
+  const isLocal = u.hostname === "localhost" || u.hostname === "127.0.0.1";
+  return {
+    connectionString: u.toString(),
+    ssl: isLocal ? false : { rejectUnauthorized: false },
+    max: 10,
+    idleTimeoutMillis: 30000
+  };
+}
+
+export function getPool() {
+  if (!pool) {
+    pool = new Pool(createCleanDatabaseConfig());
+  }
+  return pool;
+}
+
+export async function initDatabase() {
+  const p = getPool();
+  await p.query(`
+    CREATE TABLE IF NOT EXISTS users (
+      id SERIAL PRIMARY KEY,
+      username TEXT UNIQUE NOT NULL,
+      password_hash TEXT NOT NULL,
+      terms_version TEXT NOT NULL DEFAULT 'v1.0',
+      terms_accepted_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      signup_ip TEXT NOT NULL DEFAULT '',
+      last_ip TEXT NOT NULL DEFAULT '',
+      device_id TEXT NOT NULL DEFAULT '',
+      fingerprint_hash TEXT NOT NULL DEFAULT '',
+      shadow_banned BOOLEAN NOT NULL DEFAULT FALSE,
+      ban_reason TEXT NOT NULL DEFAULT '',
+      bytes_up BIGINT NOT NULL DEFAULT 0,
+      bytes_down BIGINT NOT NULL DEFAULT 0,
+      wisp_connections BIGINT NOT NULL DEFAULT 0,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      last_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+  `);
+
+  await p.query(`
+    CREATE TABLE IF NOT EXISTS browse_logs (
+      id BIGSERIAL PRIMARY KEY,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      username TEXT NOT NULL,
+      source TEXT NOT NULL DEFAULT 'wisp',
+      target_host TEXT NOT NULL,
+      target_url TEXT NOT NULL DEFAULT '',
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+  `);
+
+  await p.query(`CREATE INDEX IF NOT EXISTS idx_browse_logs_user_time ON browse_logs (user_id, created_at DESC);`);
+  await p.query(`CREATE INDEX IF NOT EXISTS idx_users_device_fp ON users (device_id, fingerprint_hash);`);
+
+  await p.query(`
+    CREATE TABLE IF NOT EXISTS app_settings (
+      key TEXT PRIMARY KEY,
+      value TEXT NOT NULL
+    );
+  `);
+
+  // 自動ShadowBanしきい値の初期値（例: 1時間あたり 250MB 超過で自動ShadowBan、0なら無効）
+  await p.query(`
+    INSERT INTO app_settings (key, value)
+    VALUES ('auto_ban_mb', '0')
+    ON CONFLICT (key) DO NOTHING;
+  `);
+}
+
+// =========================================================
+// パスワードの安全な不可逆ハッシュ化（scrypt + ランダムソルト）
+// =========================================================
+export function hashPassword(plain) {
+  const salt = crypto.randomBytes(16).toString("hex");
+  const derived = crypto.scryptSync(plain, salt, 64).toString("hex");
+  return `${salt}:${derived}`;
+}
+
+export function verifyPassword(plain, stored) {
+  const parts = String(stored || "").split(":");
+  if (parts.length !== 2) return false;
+  const [salt, keyHex] = parts;
+  const keyBuf = Buffer.from(keyHex, "hex");
+  const derivedBuf = crypto.scryptSync(plain, salt, 64);
+  if (keyBuf.length !== derivedBuf.length) return false;
+  return crypto.timingSafeEqual(keyBuf, derivedBuf);
+}
+
+// =========================================================
+// ユーザー登録（サブ垢制限・ShadowBan自動継承・規約同意記録）
+// =========================================================
+export async function registerUser({
+  username,
+  password,
+  termsVersion,
+  ip,
+  deviceId,
+  fingerprintHash
+}) {
+  const p = getPool();
+  const cleanName = username.trim();
+
+  // 既存ユーザー名チェック
+  const exists = await p.query("SELECT id FROM users WHERE LOWER(username) = LOWER($1)", [cleanName]);
+  if (exists.rowCount > 0) {
+    throw new Error("そのユーザーネームは既に使用されています。");
+  }
+
+  // サブアカウント作成上限チェック（同一端末ID または 同一フィンガープリントは最大2アカウントまで、同一IPは最大5アカウントまで）
+  if (deviceId || fingerprintHash) {
+    const devCountRes = await p.query(
+      `SELECT COUNT(*)::int AS cnt FROM users WHERE (device_id != '' AND device_id = $1) OR (fingerprint_hash != '' AND fingerprint_hash = $2)`,
+      [deviceId || "", fingerprintHash || ""]
+    );
+    if (devCountRes.rows[0].cnt >= 2) {
+      throw new Error("同一端末からの新規アカウント作成上限に達しています。既存のアカウントをご利用ください。");
+    }
+  }
+  if (ip) {
+    const ipCountRes = await p.query(`SELECT COUNT(*)::int AS cnt FROM users WHERE signup_ip = $1`, [ip]);
+    if (ipCountRes.rows[0].cnt >= 5) {
+      throw new Error("同一ネットワークからの新規登録上限に達しています。");
+    }
+  }
+
+  // もし同一端末ID / フィンガープリントにすでに Shadow Ban 者がいれば自動で継承させる
+  let inheritBan = false;
+  let inheritReason = "";
+  if (deviceId || fingerprintHash) {
+    const banCheck = await p.query(
+      `SELECT username FROM users
+       WHERE shadow_banned = TRUE
+         AND ((device_id != '' AND device_id = $1) OR (fingerprint_hash != '' AND fingerprint_hash = $2))
+       LIMIT 1`,
+      [deviceId || "", fingerprintHash || ""]
+    );
+    if (banCheck.rowCount > 0) {
+      inheritBan = true;
+      inheritReason = `自動継承 (元アカウント: ${banCheck.rows[0].username})`;
+    }
+  }
+
+  const pwHash = hashPassword(password);
+  const res = await p.query(
+    `INSERT INTO users (username, password_hash, terms_version, signup_ip, last_ip, device_id, fingerprint_hash, shadow_banned, ban_reason)
+     VALUES ($1, $2, $3, $4, $4, $5, $6, $7, $8)
+     RETURNING id, username, shadow_banned`,
+    [cleanName, pwHash, termsVersion, ip || "", deviceId || "", fingerprintHash || "", inheritBan, inheritReason]
+  );
+
+  return res.rows[0];
+}
+
+// =========================================================
+// ログイン検証（ShadowBan端末でのログイン時は裏で自動BAN連携）
+// =========================================================
+export async function loginUser({ username, password, ip, deviceId, fingerprintHash }) {
+  const p = getPool();
+  const res = await p.query(
+    `SELECT id, username, password_hash, shadow_banned, ban_reason
+     FROM users
+     WHERE LOWER(username) = LOWER($1)
+     LIMIT 1`,
+    [username.trim()]
+  );
+
+  if (res.rowCount === 0) {
+    throw new Error("ユーザーネームまたはパスワードが正しくありません。");
+  }
+
+  const user = res.rows[0];
+  if (!verifyPassword(password, user.password_hash)) {
+    throw new Error("ユーザーネームまたはパスワードが正しくありません。");
+  }
+
+  // ログイン時にも、同じ端末・指紋にBAN者がいれば裏で連動ShadowBan
+  let isBanned = user.shadow_banned;
+  let reason = user.ban_reason;
+  if (!isBanned && (deviceId || fingerprintHash)) {
+    const banCheck = await p.query(
+      `SELECT username FROM users
+       WHERE shadow_banned = TRUE AND id != $1
+         AND ((device_id != '' AND device_id = $2) OR (fingerprint_hash != '' AND fingerprint_hash = $3))
+       LIMIT 1`,
+      [user.id, deviceId || "", fingerprintHash || ""]
+    );
+    if (banCheck.rowCount > 0) {
+      isBanned = true;
+      reason = `端末連動BAN (${banCheck.rows[0].username})`;
+    }
+  }
+
+  await p.query(
+    `UPDATE users
+     SET last_seen_at = NOW(),
+         last_ip = COALESCE(NULLIF($2, ''), last_ip),
+         device_id = COALESCE(NULLIF($3, ''), device_id),
+         fingerprint_hash = COALESCE(NULLIF($4, ''), fingerprint_hash),
+         shadow_banned = $5,
+         ban_reason = $6
+     WHERE id = $1`,
+    [user.id, ip || "", deviceId || "", fingerprintHash || "", isBanned, reason]
+  );
+
+  return { id: user.id, username: user.username, shadow_banned: isBanned };
+}
+
+export async function addUserTraffic(userId, bytesUp, bytesDown, connections) {
+  const p = getPool();
+  await p.query(
+    `UPDATE users
+     SET bytes_up = bytes_up + $2,
+         bytes_down = bytes_down + $3,
+         wisp_connections = wisp_connections + $4,
+         last_seen_at = NOW()
+     WHERE id = $1`,
+    [userId, bytesUp, bytesDown, connections]
+  );
+}
+
+export async function insertBrowseLog({ userId, username, source, targetHost, targetUrl }) {
+  const p = getPool();
+  await p.query(
+    `INSERT INTO browse_logs (user_id, username, source, target_host, target_url)
+     VALUES ($1, $2, $3, $4, $5)`,
+    [userId, username, source, targetHost.slice(0, 255), (targetUrl || "").slice(0, 1200)]
+  );
+}
+
+export async function getUserShadowStatus(userId) {
+  const p = getPool();
+  const res = await p.query("SELECT shadow_banned FROM users WHERE id = $1", [userId]);
+  return res.rowCount > 0 ? res.rows[0].shadow_banned : true;
+}
+
+export async function getAutoBanSettingMb() {
+  const p = getPool();
+  const res = await p.query("SELECT value FROM app_settings WHERE key = 'auto_ban_mb'");
+  return res.rowCount > 0 ? Number(res.rows[0].value) || 0 : 0;
+}
+
+export async function checkAndApplyAutoBan(userId) {
+  const limitMb = await getAutoBanSettingMb();
+  if (limitMb <= 0) return false;
+  const p = getPool();
+  const res = await p.query(
+    `SELECT bytes_up + bytes_down AS total_bytes, shadow_banned FROM users WHERE id = $1`,
+    [userId]
+  );
+  if (res.rowCount === 0) return false;
+  const row = res.rows[0];
+  if (!row.shadow_banned && Number(row.total_bytes) >= limitMb * 1024 * 1024) {
+    await p.query(
+      `UPDATE users SET shadow_banned = TRUE, ban_reason = $2 WHERE id = $1`,
+      [userId, `自動制限 (${limitMb}MB超過)`]
+    );
+    return true;
+  }
+  return row.shadow_banned;
+}
+
+// =========================================================
+// 管理者画面用クエリ群
+// =========================================================
+export async function adminListUsers() {
+  const p = getPool();
+  const res = await p.query(`
+    SELECT id, username, terms_version, terms_accepted_at, signup_ip, last_ip,
+           device_id, fingerprint_hash, shadow_banned, ban_reason,
+           bytes_up, bytes_down, wisp_connections, created_at, last_seen_at
+    FROM users
+    ORDER BY last_seen_at DESC
+  `);
+  return res.rows;
+}
+
+export async function adminGetUserLogs(userId, limit = 150) {
+  const p = getPool();
+  const res = await p.query(
+    `SELECT id, source, target_host, target_url, created_at
+     FROM browse_logs
+     WHERE user_id = $1
+     ORDER BY created_at DESC
+     LIMIT $2`,
+    [userId, limit]
+  );
+  return res.rows;
+}
+
+export async function adminSetShadowBan(userId, banned, reason = "", cascadeSameDevice = false) {
+  const p = getPool();
+  await p.query(
+    `UPDATE users SET shadow_banned = $2, ban_reason = $3 WHERE id = $1`,
+    [userId, banned, banned ? (reason || "管理者による制限") : ""]
+  );
+  if (banned && cascadeSameDevice) {
+    const target = await p.query(`SELECT device_id, fingerprint_hash, last_ip FROM users WHERE id = $1`, [userId]);
+    if (target.rowCount > 0) {
+      const { device_id, fingerprint_hash } = target.rows[0];
+      if (device_id || fingerprint_hash) {
+        await p.query(
+          `UPDATE users SET shadow_banned = TRUE, ban_reason = $3
+           WHERE id != $4
+             AND ((device_id != '' AND device_id = $1) OR (fingerprint_hash != '' AND fingerprint_hash = $2))`,
+          [device_id || "", fingerprint_hash || "", "サブ垢連動制限", userId]
+        );
+      }
+    }
+  }
+}
+
+export async function adminResetUserPassword(userId, newTempPassword) {
+  const p = getPool();
+  const hash = hashPassword(newTempPassword);
+  await p.query(`UPDATE users SET password_hash = $2 WHERE id = $1`, [userId, hash]);
+}
+
+export async function adminDeleteUser(userId) {
+  const p = getPool();
+  await p.query(`DELETE FROM users WHERE id = $1`, [userId]);
+}
+
+export async function adminSetAutoBanMb(mb) {
+  const p = getPool();
+  await p.query(
+    `INSERT INTO app_settings (key, value) VALUES ('auto_ban_mb', $1)
+     ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`,
+    [String(Math.max(0, Math.floor(mb)))]
+  );
+}
