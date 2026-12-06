@@ -75,10 +75,23 @@ export async function initDatabase() {
   `);
 
   // 自動ShadowBanしきい値の初期値（例: 1時間あたり 250MB 超過で自動ShadowBan、0なら無効）
-  await p.query(`
+await p.query(`
     INSERT INTO app_settings (key, value)
     VALUES ('auto_ban_mb', '0')
     ON CONFLICT (key) DO NOTHING;
+  `);
+
+  await p.query(`
+    CREATE TABLE IF NOT EXISTS help_articles (
+      id SERIAL PRIMARY KEY,
+      tag TEXT NOT NULL DEFAULT 'GUIDE',
+      title TEXT NOT NULL,
+      body TEXT NOT NULL,
+      tip_text TEXT NOT NULL DEFAULT '',
+      warn_text TEXT NOT NULL DEFAULT '',
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
   `);
 }
 
@@ -379,4 +392,42 @@ export async function adminSetAutoBanMb(mb) {
      ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`,
     [String(Math.max(0, Math.floor(mb)))]
   );
+}
+
+export async function listHelpArticles() {
+  const p = getPool();
+  const res = await p.query(`
+    SELECT id, tag, title, body, tip_text, warn_text, created_at, updated_at
+    FROM help_articles
+    ORDER BY id DESC
+  `);
+  return res.rows;
+}
+
+export async function adminCreateHelpArticle({ tag, title, body, tipText, warnText }) {
+  const p = getPool();
+  const res = await p.query(
+    `INSERT INTO help_articles (tag, title, body, tip_text, warn_text)
+     VALUES ($1, $2, $3, $4, $5)
+     RETURNING *`,
+    [tag || "GUIDE", title, body, tipText || "", warnText || ""]
+  );
+  return res.rows[0];
+}
+
+export async function adminUpdateHelpArticle(id, { tag, title, body, tipText, warnText }) {
+  const p = getPool();
+  const res = await p.query(
+    `UPDATE help_articles
+     SET tag = $2, title = $3, body = $4, tip_text = $5, warn_text = $6, updated_at = NOW()
+     WHERE id = $1
+     RETURNING *`,
+    [id, tag || "GUIDE", title, body, tipText || "", warnText || ""]
+  );
+  return res.rows[0];
+}
+
+export async function adminDeleteHelpArticle(id) {
+  const p = getPool();
+  await p.query(`DELETE FROM help_articles WHERE id = $1`, [id]);
 }
