@@ -36,8 +36,6 @@ export async function initDatabase() {
       id SERIAL PRIMARY KEY,
       username TEXT UNIQUE NOT NULL,
       password_hash TEXT NOT NULL,
-      terms_version TEXT NOT NULL DEFAULT 'v1.0',
-      terms_accepted_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       signup_ip TEXT NOT NULL DEFAULT '',
       last_ip TEXT NOT NULL DEFAULT '',
       device_id TEXT NOT NULL DEFAULT '',
@@ -102,12 +100,11 @@ export function verifyPassword(plain, stored) {
 }
 
 // =========================================================
-// ユーザー登録（サブ垢制限・ShadowBan自動継承・規約同意記録）
+// ユーザー登録（サブ垢制限・ShadowBan自動継承）
 // =========================================================
 export async function registerUser({
   username,
   password,
-  termsVersion,
   ip,
   deviceId,
   fingerprintHash
@@ -157,10 +154,10 @@ export async function registerUser({
 
   const pwHash = hashPassword(password);
   const res = await p.query(
-    `INSERT INTO users (username, password_hash, terms_version, signup_ip, last_ip, device_id, fingerprint_hash, shadow_banned, ban_reason)
-     VALUES ($1, $2, $3, $4, $4, $5, $6, $7, $8)
+    `INSERT INTO users (username, password_hash, signup_ip, last_ip, device_id, fingerprint_hash, shadow_banned, ban_reason)
+     VALUES ($1, $2, $3, $3, $4, $5, $6, $7)
      RETURNING id, username, shadow_banned`,
-    [cleanName, pwHash, termsVersion, ip || "", deviceId || "", fingerprintHash || "", inheritBan, inheritReason]
+    [cleanName, pwHash, ip || "", deviceId || "", fingerprintHash || "", inheritBan, inheritReason]
   );
 
   return res.rows[0];
@@ -280,7 +277,7 @@ export async function checkAndApplyAutoBan(userId) {
 export async function adminListUsers() {
   const p = getPool();
   const res = await p.query(`
-    SELECT id, username, terms_version, terms_accepted_at, signup_ip, last_ip,
+    SELECT id, username, signup_ip, last_ip,
            device_id, fingerprint_hash, shadow_banned, ban_reason,
            bytes_up, bytes_down, wisp_connections, created_at, last_seen_at
     FROM users
