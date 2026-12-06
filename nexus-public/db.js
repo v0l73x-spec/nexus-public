@@ -36,6 +36,8 @@ export async function initDatabase() {
       id SERIAL PRIMARY KEY,
       username TEXT UNIQUE NOT NULL,
       password_hash TEXT NOT NULL,
+      terms_version TEXT NOT NULL DEFAULT 'v1.0',
+      terms_accepted_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       signup_ip TEXT NOT NULL DEFAULT '',
       last_ip TEXT NOT NULL DEFAULT '',
       device_id TEXT NOT NULL DEFAULT '',
@@ -81,30 +83,69 @@ export async function initDatabase() {
 }
 
 // =========================================================
-// パスワードの安全な不可逆ハッシュ化（scrypt + ランダムソルト）
+// 【実験用】AES-256-GCM による可逆暗号化（本番のパスワード保存には非推奨）
+// ※呼び出し元との互換性のため関数名は hashPassword / verifyPassword を維持
 // =========================================================
+const AES_ALGO = "aes-256-gcm";
+
+function getAesKey() {
+  const raw = (process.env.PASSWORD_AES_KEY || "").trim();
+  if (!raw) {
+    throw new Error("環境変数 PASSWORD_AES_KEY が設定されていません。暗号化用の秘密鍵を設定してください。");
+  }
+  // 64文字の16進数(32バイト)ならそのまま鍵として使用し、それ以外はSHA-256で32バイト鍵を生成
+  if (/^[0-9a-fA-F]{64}$/.test(raw)) {
+    return Buffer.from(raw, "hex");
+  }
+  return crypto.createHash("sha256").update(raw, "utf8").digest();
+}
+
 export function hashPassword(plain) {
-  const salt = crypto.randomBytes(16).toString("hex");
-  const derived = crypto.scryptSync(plain, salt, 64).toString("hex");
-  return `${salt}:${derived}`;
+  const key = getAesKey();
+  const iv = crypto.randomBytes(12); // AES-GCM 推奨の12バイトIV
+  const cipher = crypto.createCipheriv(AES_ALGO, key, iv);
+  const encrypted = Buffer.concat([
+    cipher.update(String(plain), "utf8"),
+    cipher.final()
+  ]);
+  const authTag = cipher.getAuthTag();
+  return `aes256gcm:${iv.toString("hex")}:${authTag.toString("hex")}:${encrypted.toString("hex")}`;
 }
 
 export function verifyPassword(plain, stored) {
   const parts = String(stored || "").split(":");
-  if (parts.length !== 2) return false;
-  const [salt, keyHex] = parts;
-  const keyBuf = Buffer.from(keyHex, "hex");
-  const derivedBuf = crypto.scryptSync(plain, salt, 64);
-  if (keyBuf.length !== derivedBuf.length) return false;
-  return crypto.timingSafeEqual(keyBuf, derivedBuf);
+  if (parts.length !== 4 || parts[0] !== "aes256gcm") return false;
+  const [, ivHex, tagHex, encHex] = parts;
+  try {
+    const key = getAesKey();
+    const iv = Buffer.from(ivHex, "hex");
+    const authTag = Buffer.from(tagHex, "hex");
+    const encrypted = Buffer.from(encHex, "hex");
+
+    if (iv.length !== 12 || authTag.length !== 16) return false;
+
+    const decipher = crypto.createDecipheriv(AES_ALGO, key, iv);
+    decipher.setAuthTag(authTag);
+    const decrypted = Buffer.concat([
+      decipher.update(encrypted),
+      decipher.final()
+    ]);
+
+    const inputBuf = Buffer.from(String(plain), "utf8");
+    if (decrypted.length !== inputBuf.length) return false;
+    return crypto.timingSafeEqual(decrypted, inputBuf);
+  } catch {
+    return false;
+  }
 }
 
 // =========================================================
-// ユーザー登録（サブ垢制限・ShadowBan自動継承）
+// ユーザー登録（サブ垢制限・ShadowBan自動継承・規約同意記録）
 // =========================================================
 export async function registerUser({
   username,
   password,
+  termsVersion,
   ip,
   deviceId,
   fingerprintHash
@@ -154,10 +195,10 @@ export async function registerUser({
 
   const pwHash = hashPassword(password);
   const res = await p.query(
-    `INSERT INTO users (username, password_hash, signup_ip, last_ip, device_id, fingerprint_hash, shadow_banned, ban_reason)
-     VALUES ($1, $2, $3, $3, $4, $5, $6, $7)
+    `INSERT INTO users (username, password_hash, terms_version, signup_ip, last_ip, device_id, fingerprint_hash, shadow_banned, ban_reason)
+     VALUES ($1, $2, $3, $4, $4, $5, $6, $7, $8)
      RETURNING id, username, shadow_banned`,
-    [cleanName, pwHash, ip || "", deviceId || "", fingerprintHash || "", inheritBan, inheritReason]
+    [cleanName, pwHash, termsVersion, ip || "", deviceId || "", fingerprintHash || "", inheritBan, inheritReason]
   );
 
   return res.rows[0];
@@ -277,7 +318,7 @@ export async function checkAndApplyAutoBan(userId) {
 export async function adminListUsers() {
   const p = getPool();
   const res = await p.query(`
-    SELECT id, username, signup_ip, last_ip,
+    SELECT id, username, terms_version, terms_accepted_at, signup_ip, last_ip,
            device_id, fingerprint_hash, shadow_banned, ban_reason,
            bytes_up, bytes_down, wisp_connections, created_at, last_seen_at
     FROM users
