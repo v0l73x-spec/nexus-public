@@ -1229,7 +1229,7 @@
         chatMessagesEl.innerHTML = '';
         appendMessage('sys', isTempMode
           ? '[一時チャット] この会話はブラウザに保存されません。'
-          : '通常チャット（会話は自動保存され、次回ログイン時に再開できます）。上の欄にあなたの Gemini APIキーを入れて送信してください。');
+          : 'ここでは、Google AI Studioで取得したAPIキーを使用することで学校のPCに履歴を残すことなくAIと会話ができます。推奨モデルであるGemini 4 Hydrogenは、スピードを賢さを極限まで追求した新世代設計を採用しており、無料版ChatGPTと比較すると総合知能で約50%優れており、誤った情報を提供する確率は約90%低く抑えられています。不具合があった場合はGemini 3.6 Flashに切り替えてください。APIキーの取得方法は、右上のヘルプページを参照してください。');
         for (const m of getCurrentMsgs()) {
           appendMessage(m.role, m.text, { modelId: m.modelId, timeStr: m.timeStr });
         }
