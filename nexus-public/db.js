@@ -155,7 +155,7 @@ export async function registerUser({
   }
 
   const pwHash = await hashPassword(password);
-  const res = await p.query(
+const res = await p.query(
     `INSERT INTO users (username, password_hash, signup_ip, last_ip, device_id, fingerprint_hash, shadow_banned, ban_reason)
      VALUES ($1, $2, $3, $3, $4, $5, $6, $7)
      RETURNING id, username, shadow_banned`,
