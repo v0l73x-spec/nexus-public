@@ -13,7 +13,8 @@ import {
   addUserTraffic,
   insertBrowseLog,
   getUserShadowStatus,
-  checkAndApplyAutoBan
+  checkAndApplyAutoBan,
+  listHelpArticles
 } from "./db.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -255,6 +256,14 @@ app.post("/api/log-nav", async (req, res) => {
   res.json({ ok: true });
 });
 
+app.get("/api/help-articles", async (_req, res) => {
+  try {
+    res.json({ articles: await listHelpArticles() });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 app.get("/_stay", (_req, res) => {
   res.type("html").send("<!doctype html><html><body><script>try{if(window.opener)window.close();}catch(e){}</script></body></html>");
 });
@@ -319,22 +328,6 @@ server.on("upgrade", async (req, socket, head) => {
     // 上りデータ計測 ＋ Wisp CONNECT先ホストの自動抽出
     socket.on("data", (chunk) => {
       accumulateTraffic(sess.userId, chunk.length, 0, 0);
-      const hosts = trySniffWispConnectHosts(chunk);
-      for (const h of hosts) {
-        const dedupKey = `${sess.userId}:${h}`;
-        const lastAt = recentHostDedup.get(dedupKey) || 0;
-        const now = Date.now();
-        if (now - lastAt > 12000) {
-          recentHostDedup.set(dedupKey, now);
-          insertBrowseLog({
-            userId: sess.userId,
-            username: sess.username,
-            source: "wisp",
-            targetHost: h,
-            targetUrl: ""
-          }).catch(() => {});
-        }
-      }
     });
 
     // 下りデータ計測（socket.write を安全にラップしてバイト数カウント）
