@@ -260,8 +260,6 @@
     .stage-viewport.expanded { height: 82vh; }
     .stage-pane { display: none; width: 100%; height: 100%; flex: 1; min-height: 0; }
     .stage-pane.active { display: flex; flex-direction: column; }
-    #game-frame { width: 100%; height: 100%; border: none; display: block; }
-
     .browser-bar {
       display: flex;
       align-items: center;
@@ -332,9 +330,6 @@
       z-index: 2;
     }
     .proxy-placeholder.hidden { display: none; }
-
-    .reader-body { flex: 1; min-height: 0; overflow-y: auto; padding: 18px 22px; background: #04090f; font-family: var(--sans); line-height: 1.7; }
-    .reader-status { font-family: var(--mono); font-size: 11px; color: var(--amber); margin-bottom: 12px; }
 
     /* チャット */
     .chat-shell { width: 100%; display: flex; flex-direction: column; }
@@ -480,7 +475,6 @@
       </div>
       <div class="hud-controls">
         <a href="/help.html" target="_blank" rel="noopener noreferrer" class="btn-cyber amber" style="text-decoration:none;">ヘルプ</a>
-        <button type="button" class="btn-cyber" id="btn-reload-game">RELOAD GAME</button>
         <button type="button" class="btn-cyber danger" id="btn-logout">ログアウト</button>
       </div>
     </header>
@@ -490,22 +484,18 @@
       <section class="cyber-frame">
         <div class="panel-header">
           <div class="stage-tabs">
-            <button type="button" class="tab-btn active" data-stage="game">01 // GAME</button>
-            <button type="button" class="tab-btn" data-stage="browser">02 // SCRAMJETブラウザー</button>
-            <button type="button" class="tab-btn" data-stage="reader">03 // AIリーダー</button>
+            <button type="button" class="tab-btn active" data-stage="browser">SCRAMJETブラウザー</button>
           </div>
           <div style="display:flex; gap:6px; align-items:center;">
-            <span class="panel-badge" id="stage-status-badge">GAME ACTIVE</span>
+            <span class="panel-badge" id="stage-status-badge">SCRAMJET</span>
             <button type="button" class="btn-cyber" id="btn-expand-stage" style="padding:3px 9px;">画面を広げる</button>
           </div>
         </div>
 
         <div class="stage-viewport" id="stage-viewport">
-          <div class="stage-pane active" id="pane-game">
-            <iframe id="game-frame" title="BREACH // GRAZE"></iframe>
-          </div>
 
-          <div class="stage-pane" id="pane-browser">
+
+          <div class="stage-pane active" id="pane-browser">
             <div class="browser-bar">
               <button type="button" class="btn-cyber" id="br-back">◀</button>
               <button type="button" class="btn-cyber" id="br-fwd">▶</button>
@@ -515,9 +505,8 @@
                 <option value="libcurl" selected>LIBCURL (安定)</option>
                 <option value="epoxy">EPOXY (高速)</option>
               </select>
-              <button type="button" class="btn-cyber primary" id="br-go">GO</button>
-              <button type="button" class="btn-cyber amber" id="br-to-reader">AI READER</button>
-              <button type="button" class="btn-cyber danger" id="br-clear">CLEAR</button>
+              <button type="button" class="btn-cyber primary" id="br-go">検索</button>
+              <button type="button" class="btn-cyber danger" id="br-clear">消去</button>
             </div>
 
             <div class="browser-subbar">
@@ -544,22 +533,6 @@
                 Scramjet は、新世代のインターセプト型設計を採用し、高速な書き換え処理を実現する Rust 製 WebAssembly リライターを備え、学校内ネットワークの検閲の回避が可能です。高度な通信技術により、従来のプロキシでは困難だった複雑なWebページの読み込みや高い通信速度にも対応しています。
                 </p>
               </div>
-            </div>
-          </div>
-
-          <div class="stage-pane" id="pane-reader">
-            <div class="browser-bar">
-              <input type="text" id="rd-url-input" class="browser-input" placeholder="AIに読み取らせたいURLを入力..." />
-              <select id="rd-mode" class="cyber-select">
-                <option value="summary">要点まとめ＋解説</option>
-                <option value="full">詳細記事・翻訳リーダー</option>
-              </select>
-              <button type="button" class="btn-cyber primary" id="rd-fetch">READ WITH AI</button>
-              <button type="button" class="btn-cyber" id="rd-send-to-chat" disabled>チャットへ引用</button>
-            </div>
-            <div class="reader-body">
-              <div class="reader-status" id="reader-status">STANDBY // ご自身のAPIキーを下のチャット欄に入力してからご利用ください</div>
-              <div class="md-body" id="reader-content"></div>
             </div>
           </div>
         </div>
@@ -772,16 +745,7 @@
         }
       });
 
-      function enterWorkspace() {
-        authGate.classList.add('hidden');
-        screenB.classList.add('active');
-        document.getElementById('hud-username').textContent = currentUser;
-        document.getElementById('game-frame').src = '/game.html';
-        loadBookmarks();
-        loadSavedThreads();
-        renderCurrentThread();
-      }
-
+      
       document.getElementById('btn-logout').addEventListener('click', async () => {
         if (authToken) {
           try { await fetch('/api/auth/logout', { method: 'POST', headers: { 'x-auth-token': authToken } }); } catch {}
@@ -800,22 +764,16 @@
       const stageStatusBadge = document.getElementById('stage-status-badge');
       const stageTabs = document.querySelectorAll('.tab-btn[data-stage]');
       const stagePanes = {
-        game: document.getElementById('pane-game'),
-        browser: document.getElementById('pane-browser'),
-        reader: document.getElementById('pane-reader')
+        browser: document.getElementById('pane-browser')
       };
 
       function switchStageTab(name) {
         stageTabs.forEach((b) => b.classList.toggle('active', b.dataset.stage === name));
         Object.entries(stagePanes).forEach(([k, p]) => p.classList.toggle('active', k === name));
-        stageStatusBadge.textContent = name === 'game' ? 'GAME ACTIVE' : (name === 'browser' ? 'SCRAMJET' : 'AI READER');
+        stageStatusBadge.textContent = 'SCRAMJET';
       }
 
       stageTabs.forEach((b) => b.addEventListener('click', () => switchStageTab(b.dataset.stage)));
-      document.getElementById('btn-reload-game').addEventListener('click', () => {
-        document.getElementById('game-frame').src = '/game.html';
-        switchStageTab('game');
-      });
       document.getElementById('btn-expand-stage').addEventListener('click', (e) => {
         const exp = stageViewport.classList.toggle('expanded');
         e.target.textContent = exp ? 'SHRINK' : 'EXPAND';
@@ -1448,55 +1406,7 @@
       chatInputEl.addEventListener('keydown', (e) => {
         if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); sendChat(); }
       });
-
-      // AI Reader
-      const rdUrl = document.getElementById('rd-url-input');
-      const rdMode = document.getElementById('rd-mode');
-      const rdStatus = document.getElementById('reader-status');
-      const rdContent = document.getElementById('reader-content');
-      const rdSendBtn = document.getElementById('rd-send-to-chat');
-      let lastRdText = '';
-
-      document.getElementById('br-to-reader').addEventListener('click', () => {
-        const u = currentBrowsedUrl || normalizeInputToUrl(brUrlInput.value);
-        switchStageTab('reader');
-        if (u) { rdUrl.value = u; runReader(); }
-      });
-
-      async function runReader() {
-        const apiKey = userApiKeyEl.value.trim();
-        const u = rdUrl.value.trim();
-        if (!apiKey) { rdStatus.textContent = '下のチャット欄にあなたのAPIキーを入力してください。'; return; }
-        if (!u) return;
-        const target = /^https?:\/\//i.test(u) ? u : 'https://' + u;
-        rdStatus.textContent = 'READING...';
-        try {
-          const res = await fetch(INTERACTIONS_ENDPOINT, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
-            body: JSON.stringify({
-              model: selectModel.value,
-              input: rdMode.value === 'summary' ? `日本語で要点をまとめてください: ${target}` : `日本語で記事内容を読みやすく整形してください: ${target}`,
-              tools: [{ type: 'url_context' }],
-              generation_config: { thinking_level: selectThinking.value }
-            })
-          });
-          const data = await res.json();
-          if (!res.ok) throw new Error(data.error?.message || res.status);
-          let txt = '';
-          for (const st of (data.steps || [])) if (st.type === 'model_output') for (const b of (st.content || [])) if (b.text) txt += b.text;
-          lastRdText = txt.trim();
-          rdStatus.textContent = `COMPLETED: ${target}`;
-          rdContent.innerHTML = renderMarkdown(lastRdText);
-          rdSendBtn.disabled = false;
-        } catch (err) {
-          rdStatus.textContent = `ERROR: ${err.message}`;
-        }
-      }
-      document.getElementById('rd-fetch').addEventListener('click', runReader);
-      rdSendBtn.addEventListener('click', () => {
-        if (lastRdText) { chatInputEl.value = `以下について質問:\n${lastRdText.slice(0, 3000)}\n\n`; chatInputEl.focus(); }
-      });
+      
     })();
   </script>
 </body>
