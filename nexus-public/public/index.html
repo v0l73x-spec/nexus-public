@@ -733,7 +733,7 @@
         showAuthError('');
         tabLogin.classList.toggle('active', mode === 'login');
         tabRegister.classList.toggle('active', mode === 'register');
-        authSubmitBtn.textContent = mode === 'login' ? 'LOGIN TO WORKSPACE' : 'REGISTER TO WORKSPACE';
+        authSubmitBtn.textContent = mode === 'login' ? '続行' : '続行';
       }
 
       tabLogin.addEventListener('click', () => setAuthMode('login'));
