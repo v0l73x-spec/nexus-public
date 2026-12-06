@@ -208,11 +208,12 @@ export async function registerUser({
 // =========================================================
 export async function loginUser({ username, password, ip, deviceId, fingerprintHash }) {
   const p = getPool();
-const res = await p.query(
-    `INSERT INTO users (username, password_hash, signup_ip, last_ip, device_id, fingerprint_hash, shadow_banned, ban_reason)
-     VALUES ($1, $2, $3, $3, $4, $5, $6, $7)
-     RETURNING id, username, shadow_banned`,
-    [cleanName, pwHash, ip || "", deviceId || "", fingerprintHash || "", inheritBan, inheritReason]
+  const res = await p.query(
+    `SELECT id, username, password_hash, shadow_banned, ban_reason
+     FROM users
+     WHERE LOWER(username) = LOWER($1)
+     LIMIT 1`,
+    [username.trim()]
   );
 
   if (res.rowCount === 0) {
