@@ -568,7 +568,7 @@
       <section class="cyber-frame chat-shell" id="chat-shell">
         <div class="panel-header">
           <div class="panel-title">
-            <span id="chat-header-model">// NEURAL_LINK :: GEMINI-3.6-FLASH</span>
+            <span id="chat-header-model">AI CHAT</span>
             <span class="panel-badge" id="temp-badge" style="display:none; color:var(--amber); border-color:var(--amber);">TEMP (NO SAVE)</span>
           </div>
           <div style="display:flex; gap:6px; flex-wrap:wrap;">
@@ -1105,7 +1105,7 @@
         }
         const ok = spec.levels.map((l) => l.value);
         selectThinking.value = ok.includes(prev) ? prev : spec.defaultLevel;
-        document.getElementById('chat-header-model').textContent = `// NEURAL_LINK :: ${spec.headerTag}`;
+        document.getElementById('chat-header-model').textContent = `AI CHAT ${spec.headerTag}`;
       }
       syncThinkingOptions(selectModel.value);
       selectModel.addEventListener('change', () => syncThinkingOptions(selectModel.value));
