@@ -933,7 +933,7 @@
 
       async function createTransport(kind) {
         const wispProto = location.protocol === 'https:' ? 'wss:' : 'ws:';
-        const wispUrl = `${wispProto}//${location.host}/wisp/?token=${encodeURIComponent(authToken)}`;
+        const wispUrl = `${wispProto}//${location.host}/wisp/?token=${encodeURIComponent(authToken)}&_=/`;
         if (kind === 'epoxy') {
           const mod = await import('/epoxy/index.mjs');
           return new (mod.default || mod.EpoxyClient)({ wisp: wispUrl });
