@@ -19,8 +19,6 @@ import {
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const require = createRequire(import.meta.url);
 
-const CURRENT_TERMS_VERSION = "v1.0-202612";
-
 function resolvePackageStaticDir(pkgName, preferredSubpath = null) {
   if (preferredSubpath) {
     try {
@@ -161,14 +159,11 @@ function trySniffWispConnectHosts(chunk) {
 }
 
 // =========================================================
-// 認証 API（利用規約同意必須の登録・ログイン）
+// 認証 API（登録・ログイン）
 // =========================================================
 app.post("/api/auth/register", async (req, res) => {
   try {
-    const { username, password, agreedTerms, deviceId, fingerprintHash } = req.body || {};
-    if (!agreedTerms) {
-      return res.status(400).json({ error: "利用規約を最後までお読みいただき、同意してください。" });
-    }
+    const { username, password, deviceId, fingerprintHash } = req.body || {};
     if (!username || typeof username !== "string" || username.trim().length < 3 || username.trim().length > 24) {
       return res.status(400).json({ error: "ユーザーネームは3〜24文字で入力してください。" });
     }
@@ -182,7 +177,6 @@ app.post("/api/auth/register", async (req, res) => {
     const user = await registerUser({
       username: username.trim(),
       password,
-      termsVersion: CURRENT_TERMS_VERSION,
       ip: getClientIp(req),
       deviceId: String(deviceId || "").slice(0, 80),
       fingerprintHash: String(fingerprintHash || "").slice(0, 80)
