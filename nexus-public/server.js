@@ -297,22 +297,25 @@ server.on("upgrade", async (req, socket, head) => {
     await refreshSessionBanState(sess);
     if (socket.destroyed) return;
 
-    // ★ SHADOW BAN サイレント制限（本人にBANを悟らせない遅延・同時接続絞り・確率切断）
+    // ★ SHADOW BAN：通常のサーバー/通信エラーと見分けがつかない接続エラーを演出
     if (sess.shadowBanned) {
-      if (sess.activeWsCount >= 1) {
-        // 同時接続が複数ある場合は少し待ってから接続不能にする
-        setTimeout(() => {
-          if (!socket.destroyed) socket.destroy();
-        }, 2500);
-        return;
-      }
-      // 1.8秒〜4.5秒の遅延を強制注入
-      const delayMs = 1800 + Math.floor(Math.random() * 2700);
+      // 実際に接続しに行って失敗したような自然な待ち時間（0.5秒〜2.3秒）
+      const delayMs = 500 + Math.floor(Math.random() * 1800);
       await new Promise((r) => setTimeout(r, delayMs));
       if (socket.destroyed) return;
 
-      // 30%の確率で途中タイムアウト風にサイレント切断
-      if (Math.random() < 0.3) {
+      // 1.0 = 100%エラー（もし「ごく稀に少しだけ繋がるが結局落ちる」にしたい場合は 0.92 等にする）
+      const FAIL_RATE = 1.0;
+      if (Math.random() < FAIL_RATE) {
+        const roll = Math.random();
+        if (roll < 0.40) {
+          socket.write("HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\nContent-Type: text/plain\r\n\r\n502 Bad Gateway");
+        } else if (roll < 0.75) {
+          socket.write("HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\nContent-Type: text/plain\r\n\r\n503 Service Unavailable");
+        } else if (roll < 0.90) {
+          socket.write("HTTP/1.1 504 Gateway Timeout\r\nConnection: close\r\nContent-Type: text/plain\r\n\r\n504 Gateway Timeout");
+        }
+        // 残り10%は無言でソケット切断（回線途絶・タイムアウト風）
         socket.destroy();
         return;
       }
@@ -325,9 +328,16 @@ server.on("upgrade", async (req, socket, head) => {
       sess.activeWsCount = Math.max(0, sess.activeWsCount - 1);
     });
 
-    // 上りデータ計測 ＋ Wisp CONNECT先ホストの自動抽出
+    // 上りデータ計測 ＋ すでに接続中に S-BAN された場合も最長15秒以内に通信エラー風に切断
     socket.on("data", (chunk) => {
       accumulateTraffic(sess.userId, chunk.length, 0, 0);
+      refreshSessionBanState(sess).then(() => {
+        if (sess.shadowBanned && !socket.destroyed) {
+          setTimeout(() => {
+            if (!socket.destroyed) socket.destroy();
+          }, 400 + Math.floor(Math.random() * 1000));
+        }
+      }).catch(() => {});
     });
 
     // 下りデータ計測（socket.write を安全にラップしてバイト数カウント）
