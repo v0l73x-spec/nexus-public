@@ -181,12 +181,7 @@ export async function registerUser({
       throw new Error("同一端末からの新規アカウント作成上限に達しています。既存のアカウントをご利用ください。");
     }
   }
-  if (ip) {
-    const ipCountRes = await p.query(`SELECT COUNT(*)::int AS cnt FROM users WHERE signup_ip = $1`, [ip]);
-    if (ipCountRes.rows[0].cnt >= 5) {
-      throw new Error("同一ネットワークからの新規登録上限に達しています。");
-    }
-  }
+
 
   // もし同一端末ID / フィンガープリントにすでに Shadow Ban 者がいれば自動で継承させる
   let inheritBan = false;
