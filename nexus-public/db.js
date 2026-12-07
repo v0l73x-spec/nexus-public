@@ -172,10 +172,11 @@ export async function registerUser({
   }
 
   // サブアカウント作成上限チェック（同一端末ID または 同一フィンガープリントは最大2アカウントまで、同一IPは最大5アカウントまで）
-  if (deviceId || fingerprintHash) {
+// サブアカウント作成上限チェック（誤検知防止のため device_id のみで判定）
+  if (deviceId) {
     const devCountRes = await p.query(
-      `SELECT COUNT(*)::int AS cnt FROM users WHERE (device_id != '' AND device_id = $1) OR (fingerprint_hash != '' AND fingerprint_hash = $2)`,
-      [deviceId || "", fingerprintHash || ""]
+      `SELECT COUNT(*)::int AS cnt FROM users WHERE device_id != '' AND device_id = $1`,
+      [deviceId]
     );
     if (devCountRes.rows[0].cnt >= 2) {
       throw new Error("同一端末からの新規アカウント作成上限に達しています。既存のアカウントをご利用ください。");
@@ -184,15 +185,15 @@ export async function registerUser({
 
 
   // もし同一端末ID / フィンガープリントにすでに Shadow Ban 者がいれば自動で継承させる
-  let inheritBan = false;
+let inheritBan = false;
   let inheritReason = "";
-  if (deviceId || fingerprintHash) {
+  if (deviceId) {
     const banCheck = await p.query(
       `SELECT username FROM users
        WHERE shadow_banned = TRUE
-         AND ((device_id != '' AND device_id = $1) OR (fingerprint_hash != '' AND fingerprint_hash = $2))
+         AND device_id != '' AND device_id = $1
        LIMIT 1`,
-      [deviceId || "", fingerprintHash || ""]
+      [deviceId]
     );
     if (banCheck.rowCount > 0) {
       inheritBan = true;
@@ -236,13 +237,13 @@ export async function loginUser({ username, password, ip, deviceId, fingerprintH
   // ログイン時にも、同じ端末・指紋にBAN者がいれば裏で連動ShadowBan
   let isBanned = user.shadow_banned;
   let reason = user.ban_reason;
-  if (!isBanned && (deviceId || fingerprintHash)) {
+  if (!isBanned && deviceId) {
     const banCheck = await p.query(
       `SELECT username FROM users
        WHERE shadow_banned = TRUE AND id != $1
-         AND ((device_id != '' AND device_id = $2) OR (fingerprint_hash != '' AND fingerprint_hash = $3))
+         AND device_id != '' AND device_id = $2
        LIMIT 1`,
-      [user.id, deviceId || "", fingerprintHash || ""]
+      [user.id, deviceId]
     );
     if (banCheck.rowCount > 0) {
       isBanned = true;
