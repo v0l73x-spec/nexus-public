@@ -482,7 +482,6 @@
       <div class="hud-controls">
         <button type="button" class="btn-cyber" id="btn-memo">MEMO</button>
         <a href="/help.html" target="_blank" rel="noopener noreferrer" class="btn-cyber amber" style="text-decoration:none;">ヘルプ</a>
-        <button type="button" class="btn-cyber danger" id="btn-logout">ログアウト</button>
       </div>
     </header>
 
@@ -813,13 +812,6 @@
         loadSavedThreads();
         renderCurrentThread();
       }
-
-      document.getElementById('btn-logout').addEventListener('click', async () => {
-        if (authToken) {
-          try { await fetch('/api/auth/logout', { method: 'POST', headers: { 'x-auth-token': authToken } }); } catch {}
-        }
-        location.reload();
-      });
 
       // =====================================================================
       // 3. HUD時計 & ステージタブ
