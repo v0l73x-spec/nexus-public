@@ -108,19 +108,23 @@ app.use((req, res, next) => {
 });
 
 // ルートアクセス制御（必ず express.static より前に配置）
-app.get(["/", "/index.html"], (req, res) => {
-  // ブラウザキャッシュを無効化して毎回サーバーで判定させる
+app.get(["/", "/index.html", "/decoy.html"], (req, res) => {
   res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, private");
   res.setHeader("Pragma", "no-cache");
 
+  const queryToken = typeof req.query._k === "string" ? req.query._k : "";
   const cookies = parseCookies(req);
-  const gateToken = cookies[GATE_COOKIE_NAME];
+  const gateToken = queryToken || cookies[GATE_COOKIE_NAME] || "";
   const expiresAt = gateToken ? gateTokens.get(gateToken) : null;
 
   if (expiresAt && expiresAt > Date.now()) {
-    // ワンタイム消費：1回読み込んだらトークンとCookieを即破棄
+    // ワンタイム消費：1回読み込んだらトークンを即破棄
     gateTokens.delete(gateToken);
-    res.setHeader("Set-Cookie", `${GATE_COOKIE_NAME}=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict`);
+    res.setHeader("Set-Cookie", `${GATE_COOKIE_NAME}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax`);
+    if (!fs.existsSync(appHtmlPath)) {
+      console.error("[ERROR] ファイルが見つかりません:", appHtmlPath);
+      return res.status(404).send("Not Found");
+    }
     applyCrossOriginHeaders(req, res);
     return res.sendFile(appHtmlPath);
   }
@@ -128,19 +132,21 @@ app.get(["/", "/index.html"], (req, res) => {
   return res.sendFile(decoyHtmlPath);
 });
 
-// 画面Aの検索兼ゲートAPI（通常の入力は検索結果ゼロを返し、合言葉のみワンタイムトークン発行）
+// 画面Aの検索兼ゲートAPI
 app.post("/api/search", (req, res) => {
   const q = typeof req.body?.q === "string" ? req.body.q : "";
   if (isEntryMatch(q)) {
     const token = crypto.randomBytes(24).toString("hex");
-    gateTokens.set(token, Date.now() + 15000); // 15秒間のみ有効
-    const isHttps = req.secure || req.headers["x-forwarded-proto"] === "https";
-    res.setHeader(
-      "Set-Cookie",
-      `${GATE_COOKIE_NAME}=${token}; Path=/; HttpOnly; SameSite=Strict${isHttps ? "; Secure" : ""}`
-    );
-    return res.json({ found: true, refresh: true, items: [] });
+    gateTokens.set(token, Date.now() + 30000); // 30秒間有効
+    return res.json({ found: true, next: `/?_k=${token}`, items: [] });
   }
+
+  return res.json({
+    found: false,
+    query: q.slice(0, 100),
+    items: []
+  });
+});
 
   // 何を入力しても画面Bには一切影響を与えず、ダミー検索結果を返すのみ
   return res.json({
