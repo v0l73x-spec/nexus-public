@@ -1,1 +1,139 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Study Archive // 学習ノート検索</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, "Segoe UI", "Hiragino Kaku Gothic ProN", "Meiryo", sans-serif;
+      background: #f5f7fa;
+      color: #2c3e50;
+      line-height: 1.7;
+    }
+    header {
+      background: #ffffff;
+      border-bottom: 1px solid #e1e6ed;
+      padding: 16px 24px;
+    }
+    .header-inner {
+      max-width: 900px;
+      margin: 0 auto;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+    .logo {
+      font-size: 18px;
+      font-weight: 700;
+      color: #1f2d3d;
+    }
+    main {
+      max-width: 900px;
+      margin: 28px auto;
+      padding: 0 20px;
+    }
+    .search-box {
+      background: #ffffff;
+      border: 1px solid #dce3ec;
+      border-radius: 8px;
+      padding: 20px;
+      margin-bottom: 24px;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.03);
+    }
+    .search-form {
+      display: flex;
+      gap: 8px;
+    }
+    .search-form input {
+      flex: 1;
+      padding: 10px 14px;
+      font-size: 15px;
+      border: 1px solid #cbd5e1;
+      border-radius: 6px;
+      outline: none;
+    }
+    .search-form input:focus {
+      border-color: #3b82f6;
+    }
+    .search-form button {
+      padding: 10px 20px;
+      font-size: 14px;
+      font-weight: 600;
+      color: #ffffff;
+      background: #3b82f6;
+      border: none;
+      border-radius: 6px;
+      cursor: pointer;
+    }
+    .search-form button:hover {
+      background: #2563eb;
+    }
+    #search-result {
+      margin-top: 12px;
+      font-size: 14px;
+      color: #64748b;
+    }
+    .card {
+      background: #ffffff;
+      border: 1px solid #dce3ec;
+      border-radius: 8px;
+      padding: 20px 24px;
+      margin-bottom: 16px;
+    }
+    .card h2 {
+      margin: 0 0 8px;
+      font-size: 17px;
+      color: #1e293b;
+    }
+    .card p {
+      margin: 0;
+      font-size: 14.5px;
+      color: #475569;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="header-inner">
+      <div class="logo">Study Archive</div>
+      <span style="font-size:13px; color:#64748b;">情報・基礎技術リファレンス</span>
+    </div>
+  </header>
 
+  <main>
+    <!-- 検索フォーム（ここに文字を入力して検索できます） -->
+    <section class="search-box">
+      <form class="search-form" id="site-search-form">
+        <input type="search" id="site-search-input" placeholder="キーワードでノートを検索..." autocomplete="off" />
+        <button type="submit">検索</button>
+      </form>
+      <div id="search-result"></div>
+    </section>
+
+    <!-- ▼ ここから下のHTMLは自由に編集・差し替え可能です ▼ -->
+    <article class="card">
+      <h2>HTTP通信の基本とステータスコード</h2>
+      <p>
+        Webブラウザとサーバー間の通信では、リクエストに対する処理結果を3桁のステータスコードで表現します。
+        200は正常終了、404はリソースが見つからない場合、500番台はサーバー側のエラーを示します。
+      </p>
+    </article>
+
+    <article class="card">
+      <h2>HTMLとCSSの役割分担</h2>
+      <p>
+        HTMLは文書の構造（見出し、段落、リストなど）を定義し、CSSはレイアウトや配色などの視覚的な装飾を担当します。
+        構造と見た目を分離することで、保守性の高いWebページを構築できます。
+      </p>
+    </article>
+  </main>
+
+  <!-- HTMLを編集してもこの1行だけは残してください -->
+  <script src="/search.js" defer></script>
+</body>
+</html>
