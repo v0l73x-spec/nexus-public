@@ -49,47 +49,47 @@ const server = http.createServer(app);
 app.use(express.json({ limit: "2mb" }));
 
 // =========================================================
-// 画面A（ダミー）⇔ ログイン画面・画面B 切り替えゲート
+// 画面A（ダミー）と 画面B（ログイン〜本体）のゲート制御
 // =========================================================
 const decoyHtmlPath = path.join(__dirname, "public", "decoy.html");
 const appHtmlPath = path.join(__dirname, "private", "app.html");
 
-// 合言葉（環境変数 ENTRY_KEY で変更可能。未設定時は "proxy"）
+const GATE_COOKIE_NAME = "nx_gate";
+const gateTokens = new Map(); // token -> expiresAt
 const ENTRY_HASH = crypto
   .createHash("sha256")
-  .update((process.env.ENTRY_KEY || "proxy").trim(), "utf8")
+  .update(process.env.ENTRY_KEYWORD || "proxy")
   .digest();
 
-const GATE_COOKIE_NAME = "_site_pref"; // DevToolsで怪しまれにくい名前
-const gateTokens = new Map(); // token -> expiresAt(ms)
-
-setInterval(() => {
-  const now = Date.now();
-  for (const [t, exp] of gateTokens.entries()) {
-    if (exp <= now) gateTokens.delete(t);
-  }
-}, 30000);
+function isEntryMatch(raw) {
+  if (typeof raw !== "string") return false;
+  const normalized = raw.trim().toLowerCase();
+  if (!normalized) return false;
+  const h = crypto.createHash("sha256").update(normalized).digest();
+  return crypto.timingSafeEqual(h, ENTRY_HASH);
+}
 
 function parseCookies(req) {
   const out = {};
   const raw = req.headers.cookie || "";
   for (const part of raw.split(";")) {
     const idx = part.indexOf("=");
-    if (idx === -1) continue;
-    const k = part.slice(0, idx).trim();
-    const v = part.slice(idx + 1).trim();
-    if (k) {
-      try { out[k] = decodeURIComponent(v); } catch { out[k] = v; }
+    if (idx > 0) {
+      const k = part.slice(0, idx).trim();
+      const v = part.slice(idx + 1).trim();
+      out[k] = decodeURIComponent(v);
     }
   }
   return out;
 }
 
-function isEntryMatch(input) {
-  if (typeof input !== "string") return false;
-  const inputHash = crypto.createHash("sha256").update(input.trim(), "utf8").digest();
-  return crypto.timingSafeEqual(inputHash, ENTRY_HASH);
-}
+// 期限切れのワンタイムゲートトークンを定期掃除
+setInterval(() => {
+  const now = Date.now();
+  for (const [k, exp] of gateTokens.entries()) {
+    if (exp <= now) gateTokens.delete(k);
+  }
+}, 60000);
 
 function applyCrossOriginHeaders(req, res) {
   const ua = req.headers["user-agent"] || "";
@@ -99,7 +99,7 @@ function applyCrossOriginHeaders(req, res) {
   res.setHeader("Cross-Origin-Resource-Policy", "same-origin");
 }
 
-// COOP/COEP ヘッダー（画面A以外で適用し、画面AのHTML編集自由度を保つ）
+// 画面A以外のルートには Scramjet 2.x 稼働用の COOP/COEP ヘッダーを付与
 app.use((req, res, next) => {
   if (req.path !== "/" && req.path !== "/index.html" && req.path !== "/decoy.html") {
     applyCrossOriginHeaders(req, res);
@@ -148,15 +148,6 @@ app.post("/api/search", (req, res) => {
   });
 });
 
-  // 何を入力しても画面Bには一切影響を与えず、ダミー検索結果を返すのみ
-  return res.json({
-    found: false,
-    refresh: false,
-    query: q.slice(0, 100),
-    items: []
-  });
-});
-
 function getClientIp(req) {
   const fwd = req.headers["x-forwarded-for"];
   if (typeof fwd === "string" && fwd.trim()) {
@@ -166,9 +157,9 @@ function getClientIp(req) {
 }
 
 // 毎回ログイン強制用：メモリのみに保存する一時認証トークン
-const activeSessions = new Map();
-const pendingTraffic = new Map();
-const recentHostDedup = new Map();
+const activeSessions = new Map(); // token -> { userId, username, shadowBanned, lastBanSync, activeWsCount }
+const pendingTraffic = new Map(); // userId -> { up, down, conns }
+const recentHostDedup = new Map(); // `${userId}:${host}` -> timestamp
 
 function accumulateTraffic(userId, up, down, conns) {
   const cur = pendingTraffic.get(userId) || { up: 0, down: 0, conns: 0 };
@@ -178,6 +169,7 @@ function accumulateTraffic(userId, up, down, conns) {
   pendingTraffic.set(userId, cur);
 }
 
+// 5秒ごとに通信量を Neon PostgreSQL へバッチ反映＆自動BAN判定
 setInterval(async () => {
   if (pendingTraffic.size === 0) return;
   const batch = Array.from(pendingTraffic.entries());
@@ -197,6 +189,7 @@ setInterval(async () => {
   }
 }, 5000);
 
+// 15秒ごとに管理画面から行われた Shadow Ban 変更を同期
 async function refreshSessionBanState(sess) {
   const now = Date.now();
   if (now - sess.lastBanSync < 15000) return;
@@ -206,6 +199,7 @@ async function refreshSessionBanState(sess) {
   } catch {}
 }
 
+// WebSocket のマスク解除して Wisp CONNECT(0x01) 先ホストを非破壊スニッフィング
 function trySniffWispConnectHosts(chunk) {
   const hosts = [];
   let offset = 0;
@@ -329,6 +323,7 @@ app.post("/api/auth/logout", (req, res) => {
   res.json({ ok: true });
 });
 
+// Scramjet 側の完全URL遷移を閲覧履歴として記録
 app.post("/api/log-nav", async (req, res) => {
   const token = req.headers["x-auth-token"];
   const sess = token ? activeSessions.get(token) : null;
@@ -370,7 +365,7 @@ app.use("/epoxy/", express.static(epoxyDir));
 app.use(express.static(path.join(__dirname, "public")));
 
 // =========================================================
-// Wisp WebSocket ゲート
+// Wisp WebSocket ゲート（認証＋通信量計測＋履歴記録＋ShadowBan制限）
 // =========================================================
 server.on("upgrade", async (req, socket, head) => {
   try {
@@ -391,6 +386,7 @@ server.on("upgrade", async (req, socket, head) => {
     await refreshSessionBanState(sess);
     if (socket.destroyed) return;
 
+    // SHADOW BAN：通常のサーバー/通信エラーと見分けがつかない接続エラーを演出
     if (sess.shadowBanned) {
       const delayMs = 500 + Math.floor(Math.random() * 1800);
       await new Promise((r) => setTimeout(r, delayMs));
