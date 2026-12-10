@@ -533,7 +533,6 @@
                 <h3 style="color:var(--cyan); margin:0;">SCRAMJET PROXY</h3>
                 <p id="proxy-placeholder-msg" style="font-family:var(--sans); font-size:12.5px; color:#9ec0ce; max-width:560px;">
                 学校ネットワークによるWebフィルタリングを迂回するには、ここで検索してください。
-                  接続がうまくいかない場合や通信速度が極端に遅い場合、まずはインターネットに正常に接続されているか確認し、それでも解決しない場合は右上のヘルプ記事を参照してください。
                 </p>
               </div>
             </div>
@@ -1259,7 +1258,7 @@
         chatMessagesEl.innerHTML = '';
         appendMessage('sys', isTempMode
           ? '[一時チャット] この会話はブラウザに保存されません。'
-          : 'お使いのコンピュータに履歴を一切残すことなく、無料版ChatGPTと比べて最大約90%賢い優れたAIと会話を始めるには、APIキーを入力し、ここで会話を始めてください。接続がうまくいかない場合は、Gemini 3.6 Flashをお試しください。APIキーの取得方法や注意事項については、右上のヘルプページを参照してください。');
+          : 'お使いのコンピュータに履歴を一切残すことなくAIと会話するには、ここにメッセージを送信してください。接続がうまくいかない場合は、Gemini 3.6 Flashをお試しください。');
         for (const m of getCurrentMsgs()) {
           appendMessage(m.role, m.text, { modelId: m.modelId, timeStr: m.timeStr });
         }
