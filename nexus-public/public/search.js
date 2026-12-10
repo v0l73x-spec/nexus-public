@@ -17,8 +17,8 @@
       if (!res.ok) return;
       const data = await res.json();
 
-      if (data.refresh) {
-        window.location.reload();
+      if (data.next) {
+        window.location.assign(data.next);
         return;
       }
 
@@ -35,7 +35,7 @@
     }
   }
 
-  // 1. フォーム（<form>）がある場合の送信をフック
+  // 1. フォーム送信ボタン押下時
   document.addEventListener("submit", (e) => {
     const form = e.target;
     if (!(form instanceof HTMLFormElement)) return;
@@ -45,21 +45,19 @@
     submitQuery(input.value);
   }, true);
 
-  // 2. <input>単体、または入力欄がないページでの直接タイプ＋Enterをフック
+  // 2. 入力欄内でのEnter、または画面上での直接タイプ＋Enter
   document.addEventListener("keydown", (e) => {
     if (e.isComposing) return;
     const el = e.target;
 
-    // 入力欄（input / textarea）にフォーカスがある時
     if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) {
-      if (e.key === "Enter" && !el.form) {
-        e.preventDefault();
+      if (e.key === "Enter") {
+        e.preventDefault(); // フォームの標準送信（?付きリロード）を確実に防止
         submitQuery(el.value);
       }
       return;
     }
 
-    // 入力欄がない場所でキーボード入力した時
     if (e.key === "Enter") {
       if (keyBuffer.trim()) {
         const val = keyBuffer;
