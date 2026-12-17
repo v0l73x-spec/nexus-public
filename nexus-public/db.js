@@ -47,10 +47,13 @@ export async function initDatabase() {
       bytes_up BIGINT NOT NULL DEFAULT 0,
       bytes_down BIGINT NOT NULL DEFAULT 0,
       wisp_connections BIGINT NOT NULL DEFAULT 0,
+      bookmarks_initialized BOOLEAN NOT NULL DEFAULT FALSE,
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       last_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
   `);
+
+  await p.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS bookmarks_initialized BOOLEAN NOT NULL DEFAULT FALSE;`);
 
   await p.query(`
     CREATE TABLE IF NOT EXISTS browse_logs (
@@ -60,12 +63,26 @@ export async function initDatabase() {
       source TEXT NOT NULL DEFAULT 'wisp',
       target_host TEXT NOT NULL,
       target_url TEXT NOT NULL DEFAULT '',
+      target_title TEXT NOT NULL DEFAULT '',
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
   `);
 
+  await p.query(`ALTER TABLE browse_logs ADD COLUMN IF NOT EXISTS target_title TEXT NOT NULL DEFAULT '';`);
+
   await p.query(`CREATE INDEX IF NOT EXISTS idx_browse_logs_user_time ON browse_logs (user_id, created_at DESC);`);
   await p.query(`CREATE INDEX IF NOT EXISTS idx_users_device_fp ON users (device_id, fingerprint_hash);`);
+
+  await p.query(`
+    CREATE TABLE IF NOT EXISTS user_bookmarks (
+      id SERIAL PRIMARY KEY,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      name TEXT NOT NULL,
+      url TEXT NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+  `);
+  await p.query(`CREATE INDEX IF NOT EXISTS idx_user_bookmarks_user ON user_bookmarks (user_id, id ASC);`);
 
   await p.query(`
     CREATE TABLE IF NOT EXISTS app_settings (
@@ -75,7 +92,7 @@ export async function initDatabase() {
   `);
 
   // 自動ShadowBanしきい値の初期値（例: 1時間あたり 250MB 超過で自動ShadowBan、0なら無効）
-await p.query(`
+  await p.query(`
     INSERT INTO app_settings (key, value)
     VALUES ('auto_ban_mb', '0')
     ON CONFLICT (key) DO NOTHING;
@@ -171,8 +188,7 @@ export async function registerUser({
     throw new Error("そのユーザーネームは既に使用されています。");
   }
 
-  // サブアカウント作成上限チェック（同一端末ID または 同一フィンガープリントは最大2アカウントまで、同一IPは最大5アカウントまで）
-// サブアカウント作成上限チェック（誤検知防止のため device_id のみで判定）
+  // サブアカウント作成上限チェック（誤検知防止のため device_id のみで判定）
   if (deviceId) {
     const devCountRes = await p.query(
       `SELECT COUNT(*)::int AS cnt FROM users WHERE device_id != '' AND device_id = $1`,
@@ -183,9 +199,8 @@ export async function registerUser({
     }
   }
 
-
-  // もし同一端末ID / フィンガープリントにすでに Shadow Ban 者がいれば自動で継承させる
-let inheritBan = false;
+  // もし同一端末IDにすでに Shadow Ban 者がいれば自動で継承させる
+  let inheritBan = false;
   let inheritReason = "";
   if (deviceId) {
     const banCheck = await p.query(
@@ -234,7 +249,7 @@ export async function loginUser({ username, password, ip, deviceId, fingerprintH
     throw new Error("ユーザーネームまたはパスワードが正しくありません。");
   }
 
-  // ログイン時にも、同じ端末・指紋にBAN者がいれば裏で連動ShadowBan
+  // ログイン時にも、同じ端末にBAN者がいれば裏で連動ShadowBan
   let isBanned = user.shadow_banned;
   let reason = user.ban_reason;
   if (!isBanned && deviceId) {
@@ -279,13 +294,104 @@ export async function addUserTraffic(userId, bytesUp, bytesDown, connections) {
   );
 }
 
-export async function insertBrowseLog({ userId, username, source, targetHost, targetUrl }) {
+export async function insertBrowseLog({ userId, username, source, targetHost, targetUrl, targetTitle = "" }) {
   const p = getPool();
   await p.query(
-    `INSERT INTO browse_logs (user_id, username, source, target_host, target_url)
-     VALUES ($1, $2, $3, $4, $5)`,
-    [userId, username, source, targetHost.slice(0, 255), (targetUrl || "").slice(0, 1200)]
+    `INSERT INTO browse_logs (user_id, username, source, target_host, target_url, target_title)
+     VALUES ($1, $2, $3, $4, $5, $6)`,
+    [
+      userId,
+      username,
+      source,
+      targetHost.slice(0, 255),
+      (targetUrl || "").slice(0, 1200),
+      (targetTitle || "").trim().slice(0, 200)
+    ]
   );
+}
+
+export async function updateBrowseLogTitle({ userId, targetUrl, targetTitle }) {
+  const cleanTitle = (targetTitle || "").trim().slice(0, 200);
+  if (!cleanTitle || !targetUrl) return;
+  const p = getPool();
+  await p.query(
+    `UPDATE browse_logs
+     SET target_title = $3
+     WHERE id = (
+       SELECT id FROM browse_logs
+       WHERE user_id = $1 AND source = 'nav' AND target_url = $2
+       ORDER BY created_at DESC, id DESC
+       LIMIT 1
+     )`,
+    [userId, targetUrl.slice(0, 1200), cleanTitle]
+  );
+}
+
+export async function getUserBrowseHistory(userId, limit = 100) {
+  const p = getPool();
+  const res = await p.query(
+    `SELECT id, target_host, target_url, target_title, created_at
+     FROM browse_logs
+     WHERE user_id = $1 AND source = 'nav' AND target_url != ''
+     ORDER BY created_at DESC, id DESC
+     LIMIT $2`,
+    [userId, limit]
+  );
+  return res.rows;
+}
+
+const DEFAULT_USER_BOOKMARKS = [
+  { name: "Google", url: "https://www.google.com/" },
+  { name: "Wikipedia", url: "https://ja.wikipedia.org/wiki/メインページ" },
+  { name: "Hacker News", url: "https://news.ycombinator.com/" },
+  { name: "Qiita", url: "https://qiita.com/" }
+];
+
+export async function getUserBookmarks(userId) {
+  const p = getPool();
+  const uRes = await p.query(`SELECT bookmarks_initialized FROM users WHERE id = $1`, [userId]);
+  if (uRes.rowCount > 0 && !uRes.rows[0].bookmarks_initialized) {
+    const existing = await p.query(`SELECT COUNT(*)::int AS cnt FROM user_bookmarks WHERE user_id = $1`, [userId]);
+    if (existing.rows[0].cnt === 0) {
+      for (const bm of DEFAULT_USER_BOOKMARKS) {
+        await p.query(
+          `INSERT INTO user_bookmarks (user_id, name, url) VALUES ($1, $2, $3)`,
+          [userId, bm.name, bm.url]
+        );
+      }
+    }
+    await p.query(`UPDATE users SET bookmarks_initialized = TRUE WHERE id = $1`, [userId]);
+  }
+  const res = await p.query(
+    `SELECT id, name, url FROM user_bookmarks WHERE user_id = $1 ORDER BY id ASC`,
+    [userId]
+  );
+  return res.rows;
+}
+
+export async function addUserBookmark(userId, name, url) {
+  const p = getPool();
+  const cleanUrl = (url || "").trim().slice(0, 1200);
+  const cleanName = (name || "").trim().slice(0, 100) || cleanUrl.slice(0, 40);
+  await p.query(`UPDATE users SET bookmarks_initialized = TRUE WHERE id = $1`, [userId]);
+
+  const dup = await p.query(
+    `SELECT id, name, url FROM user_bookmarks WHERE user_id = $1 AND url = $2 LIMIT 1`,
+    [userId, cleanUrl]
+  );
+  if (dup.rowCount > 0) return dup.rows[0];
+
+  const res = await p.query(
+    `INSERT INTO user_bookmarks (user_id, name, url) VALUES ($1, $2, $3) RETURNING id, name, url`,
+    [userId, cleanName, cleanUrl]
+  );
+  return res.rows[0];
+}
+
+export async function deleteUserBookmark(userId, bookmarkId) {
+  const p = getPool();
+  await p.query(`UPDATE users SET bookmarks_initialized = TRUE WHERE id = $1`, [userId]);
+  await p.query(`DELETE FROM user_bookmarks WHERE id = $1 AND user_id = $2`, [bookmarkId, userId]);
 }
 
 export async function getUserShadowStatus(userId) {
