@@ -12,6 +12,11 @@ import {
   loginUser,
   addUserTraffic,
   insertBrowseLog,
+  updateBrowseLogTitle,
+  getUserBrowseHistory,
+  getUserBookmarks,
+  addUserBookmark,
+  deleteUserBookmark,
   getUserShadowStatus,
   checkAndApplyAutoBan,
   listHelpArticles
@@ -323,26 +328,104 @@ app.post("/api/auth/logout", (req, res) => {
   res.json({ ok: true });
 });
 
-// Scramjet 側の完全URL遷移を閲覧履歴として記録
+// Scramjet 側の完全URL遷移およびサイトタイトルを閲覧履歴として記録
 app.post("/api/log-nav", async (req, res) => {
   const token = req.headers["x-auth-token"];
   const sess = token ? activeSessions.get(token) : null;
   if (!sess) return res.status(401).end();
 
-  const { url } = req.body || {};
+  const { url, title, updateTitleOnly } = req.body || {};
   if (typeof url === "string" && /^https?:\/\//i.test(url)) {
     try {
       const host = new URL(url).host;
-      await insertBrowseLog({
-        userId: sess.userId,
-        username: sess.username,
-        source: "nav",
-        targetHost: host,
-        targetUrl: url
-      });
+      const cleanTitle = typeof title === "string" ? title.trim().slice(0, 200) : "";
+      if (updateTitleOnly) {
+        if (cleanTitle) {
+          await updateBrowseLogTitle({
+            userId: sess.userId,
+            targetUrl: url,
+            targetTitle: cleanTitle
+          });
+        }
+      } else {
+        await insertBrowseLog({
+          userId: sess.userId,
+          username: sess.username,
+          source: "nav",
+          targetHost: host,
+          targetUrl: url,
+          targetTitle: cleanTitle
+        });
+      }
     } catch {}
   }
   res.json({ ok: true });
+});
+
+// ログイン中ユーザー自身の閲覧履歴を取得（アカウント同期）
+app.get("/api/history", async (req, res) => {
+  const token = req.headers["x-auth-token"];
+  const sess = token ? activeSessions.get(token) : null;
+  if (!sess) return res.status(401).json({ error: "Unauthorized" });
+
+  try {
+    const history = await getUserBrowseHistory(sess.userId, 100);
+    res.json({ history });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// ログイン中ユーザー自身のブックマーク取得・追加・削除（アカウント同期）
+app.get("/api/bookmarks", async (req, res) => {
+  const token = req.headers["x-auth-token"];
+  const sess = token ? activeSessions.get(token) : null;
+  if (!sess) return res.status(401).json({ error: "Unauthorized" });
+
+  try {
+    const bookmarks = await getUserBookmarks(sess.userId);
+    res.json({ bookmarks });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post("/api/bookmarks", async (req, res) => {
+  const token = req.headers["x-auth-token"];
+  const sess = token ? activeSessions.get(token) : null;
+  if (!sess) return res.status(401).json({ error: "Unauthorized" });
+
+  const { name, url } = req.body || {};
+  if (typeof url !== "string" || !/^https?:\/\//i.test(url.trim())) {
+    return res.status(400).json({ error: "有効なURLを指定してください。" });
+  }
+
+  try {
+    const bookmark = await addUserBookmark(sess.userId, name, url);
+    const bookmarks = await getUserBookmarks(sess.userId);
+    res.json({ bookmark, bookmarks });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.delete("/api/bookmarks/:id", async (req, res) => {
+  const token = req.headers["x-auth-token"];
+  const sess = token ? activeSessions.get(token) : null;
+  if (!sess) return res.status(401).json({ error: "Unauthorized" });
+
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id <= 0) {
+    return res.status(400).json({ error: "Invalid bookmark id" });
+  }
+
+  try {
+    await deleteUserBookmark(sess.userId, id);
+    const bookmarks = await getUserBookmarks(sess.userId);
+    res.json({ ok: true, bookmarks });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
 });
 
 app.get("/api/help-articles", async (_req, res) => {
