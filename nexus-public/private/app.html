@@ -976,7 +976,7 @@
       background:
         radial-gradient(circle at 50% 45%, rgba(0, 240, 255, 0.12) 0%, rgba(5, 12, 24, 0.96) 56%, #02040a 100%),
         #040914;
-      
+
       display: flex;
       flex-direction: column;
       align-items: center;
@@ -1174,7 +1174,8 @@
     }
 
     /* スムーズ開閉・履歴オーバーレイパネル */
-    .chat-history-panel {
+    .chat-history-panel,
+    .browser-history-panel {
       display: flex;
       position: absolute;
       inset: 0;
@@ -1189,11 +1190,30 @@
       transform: translateY(14px) scale(0.985);
       transition: opacity 0.28s var(--ease-spring), transform 0.32s var(--ease-spring), visibility 0.28s;
     }
-    .chat-history-panel.open {
+    .chat-history-panel.open,
+    .browser-history-panel.open {
       opacity: 1;
       visibility: visible;
       pointer-events: auto;
       transform: translateY(0) scale(1);
+    }
+
+    .br-history-info {
+      min-width: 0;
+      flex: 1;
+    }
+    .br-history-info .history-item-title,
+    .br-history-url {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .br-history-url {
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--cyan);
+      opacity: 0.85;
+      margin-bottom: 3px;
     }
 
     .history-panel-head {
@@ -1674,6 +1694,7 @@
             <div class="browser-subbar">
               <div class="bookmark-list" id="bookmark-list"></div>
               <div style="display:flex; gap:10px; align-items:center;">
+                <button type="button" class="btn-cyber" id="btn-br-history" style="padding:3px 9px; font-size:10px;">閲覧履歴</button>
                 <button type="button" class="btn-cyber" id="btn-toggle-bm-add" style="padding:3px 9px; font-size:10px;">★ +追加</button>
                 <span style="color:var(--text-dim);" id="br-current-label">SCRAMJET 2.x // 待機中</span>
               </div>
@@ -1697,6 +1718,13 @@
                 <p id="proxy-placeholder-msg" style="font-family:var(--sans); font-size:13px; color:#9ec0ce; max-width:540px; margin:0; line-height:1.7;">
                   学校ネットワークによるWebフィルタリングを迂回するには、ここで検索してください。
                 </p>
+              </div>
+              <div class="browser-history-panel" id="browser-history-panel">
+                <div class="history-panel-head">
+                  <span style="color:var(--cyan); font-weight:700; letter-spacing:0.08em;">閲覧履歴</span>
+                  <button type="button" class="btn-cyber" id="btn-close-br-history" style="padding:4px 10px;">閉じる</button>
+                </div>
+                <div class="history-list" id="browser-history-list"></div>
               </div>
             </div>
           </div>
@@ -2016,7 +2044,7 @@
       });
 
       // =====================================================================
-      // 4. Scramjet + Google検索 + 永続ブックマーク + 履歴ログ送信
+      // 4. Scramjet + Google検索 + 永続ブックマーク + 履歴ログ送信・閲覧
       // =====================================================================
       const brUrlInput = document.getElementById('br-url-input');
       const brTransportSelect = document.getElementById('br-transport');
@@ -2029,6 +2057,9 @@
       const bookmarkAddBar = document.getElementById('bookmark-add-bar');
       const bmNameInput = document.getElementById('bm-name-input');
       const bmUrlInput = document.getElementById('bm-url-input');
+      const btnBrHistory = document.getElementById('btn-br-history');
+      const browserHistoryPanel = document.getElementById('browser-history-panel');
+      const browserHistoryList = document.getElementById('browser-history-list');
 
       const DEFAULT_BOOKMARKS = [
         { name: 'Google', url: 'https://www.google.com/' },
@@ -2042,19 +2073,96 @@
         return `nx_pub_bookmarks_${currentUser || 'anon'}`;
       }
 
-      function loadBookmarks() {
+      function saveBookmarksCache() {
+        try { localStorage.setItem(getBmStorageKey(), JSON.stringify(bookmarks)); } catch {}
+      }
+
+      function isUrlBookmarked(url) {
+        return bookmarks.some((b) => b.url === url);
+      }
+
+      async function loadBookmarks() {
+        if (authToken) {
+          try {
+            const res = await fetch('/api/bookmarks', {
+              headers: { 'x-auth-token': authToken }
+            });
+            if (res.ok) {
+              const data = await res.json();
+              bookmarks = Array.isArray(data.bookmarks) ? data.bookmarks : [];
+              saveBookmarksCache();
+              renderBookmarks();
+              return;
+            }
+          } catch {}
+        }
         try {
           const raw = localStorage.getItem(getBmStorageKey());
           bookmarks = raw !== null ? JSON.parse(raw) : [...DEFAULT_BOOKMARKS];
-          if (raw === null) localStorage.setItem(getBmStorageKey(), JSON.stringify(bookmarks));
         } catch {
           bookmarks = [...DEFAULT_BOOKMARKS];
         }
         renderBookmarks();
       }
 
-      function saveBookmarks() {
-        try { localStorage.setItem(getBmStorageKey(), JSON.stringify(bookmarks)); } catch {}
+      async function addBookmark(name, url) {
+        let u = (url || '').trim();
+        if (!u) return;
+        if (!/^https?:\/\//i.test(u)) u = 'https://' + u;
+        let n = (name || '').trim();
+        if (!n) {
+          try { n = new URL(u).hostname.replace(/^www\./, ''); } catch { n = u.slice(0, 18); }
+        }
+
+        if (authToken) {
+          try {
+            const res = await fetch('/api/bookmarks', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', 'x-auth-token': authToken },
+              body: JSON.stringify({ name: n, url: u })
+            });
+            if (res.ok) {
+              const data = await res.json();
+              bookmarks = Array.isArray(data.bookmarks) ? data.bookmarks : bookmarks;
+              saveBookmarksCache();
+              renderBookmarks();
+              syncHistoryBookmarkButtons();
+              return;
+            }
+          } catch {}
+        }
+
+        if (!isUrlBookmarked(u)) {
+          bookmarks.push({ name: n, url: u });
+          saveBookmarksCache();
+          renderBookmarks();
+          syncHistoryBookmarkButtons();
+        }
+      }
+
+      async function deleteBookmark(idx) {
+        const bm = bookmarks[idx];
+        if (!bm) return;
+        if (authToken && bm.id) {
+          try {
+            const res = await fetch(`/api/bookmarks/${bm.id}`, {
+              method: 'DELETE',
+              headers: { 'x-auth-token': authToken }
+            });
+            if (res.ok) {
+              const data = await res.json();
+              bookmarks = Array.isArray(data.bookmarks) ? data.bookmarks : bookmarks;
+              saveBookmarksCache();
+              renderBookmarks();
+              syncHistoryBookmarkButtons();
+              return;
+            }
+          } catch {}
+        }
+        bookmarks.splice(idx, 1);
+        saveBookmarksCache();
+        renderBookmarks();
+        syncHistoryBookmarkButtons();
       }
 
       function renderBookmarks() {
@@ -2079,16 +2187,108 @@
           del.type = 'button';
           del.className = 'bookmark-del-btn';
           del.textContent = '×';
-          del.addEventListener('click', () => {
-            bookmarks.splice(idx, 1);
-            saveBookmarks();
-            renderBookmarks();
-          });
+          del.addEventListener('click', () => deleteBookmark(idx));
           chip.appendChild(go);
           chip.appendChild(del);
           bookmarkListEl.appendChild(chip);
         });
       }
+
+      function syncHistoryBookmarkButtons() {
+        if (!browserHistoryPanel.classList.contains('open')) return;
+        browserHistoryList.querySelectorAll('.br-hist-bm-btn').forEach((btn) => {
+          const bookmarked = isUrlBookmarked(btn.dataset.url || '');
+          btn.textContent = bookmarked ? '★ 登録済' : '☆ ブックマーク登録';
+          btn.className = `btn-cyber br-hist-bm-btn ${bookmarked ? 'active' : 'primary'}`;
+        });
+      }
+
+      function setBrowserHistoryOpen(open) {
+        browserHistoryPanel.classList.toggle('open', open);
+        btnBrHistory.classList.toggle('active', open);
+      }
+
+      async function loadAndRenderBrowserHistory() {
+        browserHistoryList.innerHTML = '<div style="color:var(--text-dim); padding:16px;">読み込み中...</div>';
+        if (!authToken) {
+          browserHistoryList.innerHTML = '<div style="color:var(--text-dim); padding:16px;">履歴はありません。</div>';
+          return;
+        }
+        try {
+          const res = await fetch('/api/history', {
+            headers: { 'x-auth-token': authToken }
+          });
+          if (!res.ok) throw new Error('履歴の取得に失敗しました');
+          const data = await res.json();
+          const items = Array.isArray(data.history) ? data.history : [];
+          browserHistoryList.innerHTML = '';
+
+          if (items.length === 0) {
+            browserHistoryList.innerHTML = '<div style="color:#7393a3; padding:16px;">閲覧履歴はまだありません。</div>';
+            return;
+          }
+
+          items.forEach((h) => {
+            const siteName = (h.target_title || '').trim() || h.target_host || h.target_url;
+            const row = document.createElement('div');
+            row.className = 'history-item';
+
+            const info = document.createElement('div');
+            info.className = 'br-history-info';
+
+            const titleEl = document.createElement('div');
+            titleEl.className = 'history-item-title';
+            titleEl.textContent = siteName;
+            titleEl.title = siteName;
+
+            const urlEl = document.createElement('div');
+            urlEl.className = 'br-history-url';
+            urlEl.textContent = h.target_url;
+            urlEl.title = h.target_url;
+
+            const metaEl = document.createElement('div');
+            metaEl.className = 'history-item-meta';
+            metaEl.textContent = new Date(h.created_at).toLocaleString();
+
+            info.appendChild(titleEl);
+            info.appendChild(urlEl);
+            info.appendChild(metaEl);
+
+            const bookmarked = isUrlBookmarked(h.target_url);
+            const bmBtn = document.createElement('button');
+            bmBtn.type = 'button';
+            bmBtn.dataset.url = h.target_url;
+            bmBtn.className = `btn-cyber br-hist-bm-btn ${bookmarked ? 'active' : 'primary'}`;
+            bmBtn.textContent = bookmarked ? '★ 登録済' : '☆ ブックマーク登録';
+            bmBtn.addEventListener('click', async (e) => {
+              e.stopPropagation();
+              if (isUrlBookmarked(h.target_url)) return;
+              bmBtn.disabled = true;
+              await addBookmark(siteName, h.target_url);
+              bmBtn.disabled = false;
+            });
+
+            row.addEventListener('click', () => {
+              setBrowserHistoryOpen(false);
+              switchStageTab('browser');
+              navigateScramjet(h.target_url);
+            });
+
+            row.appendChild(info);
+            row.appendChild(bmBtn);
+            browserHistoryList.appendChild(row);
+          });
+        } catch (err) {
+          browserHistoryList.innerHTML = `<div style="color:#ff7ba5; padding:16px;">${escapeHtml(err.message)}</div>`;
+        }
+      }
+
+      btnBrHistory.addEventListener('click', () => {
+        const nextOpen = !browserHistoryPanel.classList.contains('open');
+        setBrowserHistoryOpen(nextOpen);
+        if (nextOpen) loadAndRenderBrowserHistory();
+      });
+      document.getElementById('btn-close-br-history').addEventListener('click', () => setBrowserHistoryOpen(false));
 
       document.getElementById('btn-toggle-bm-add').addEventListener('click', () => {
         const open = !bookmarkAddBar.classList.contains('visible');
@@ -2096,19 +2296,20 @@
         if (open) {
           const u = currentBrowsedUrl || normalizeInputToUrl(brUrlInput.value) || 'https://www.google.com/';
           bmUrlInput.value = u;
-          try { bmNameInput.value = new URL(u).hostname.replace(/^www\./, ''); } catch { bmNameInput.value = ''; }
+          let siteTitle = '';
+          try { siteTitle = (scramjetIframe.contentDocument?.title || '').trim(); } catch {}
+          if (siteTitle) {
+            bmNameInput.value = siteTitle.slice(0, 50);
+          } else {
+            try { bmNameInput.value = new URL(u).hostname.replace(/^www\./, ''); } catch { bmNameInput.value = ''; }
+          }
         }
       });
       document.getElementById('bm-cancel-btn').addEventListener('click', () => bookmarkAddBar.classList.remove('visible'));
-      document.getElementById('bm-save-btn').addEventListener('click', () => {
-        let u = bmUrlInput.value.trim();
+      document.getElementById('bm-save-btn').addEventListener('click', async () => {
+        const u = bmUrlInput.value.trim();
         if (!u) return;
-        if (!/^https?:\/\//i.test(u)) u = 'https://' + u;
-        let n = bmNameInput.value.trim();
-        if (!n) { try { n = new URL(u).hostname.replace(/^www\./, ''); } catch { n = u.slice(0, 18); } }
-        bookmarks.push({ name: n, url: u });
-        saveBookmarks();
-        renderBookmarks();
+        await addBookmark(bmNameInput.value.trim(), u);
         bookmarkAddBar.classList.remove('visible');
       });
 
@@ -2118,6 +2319,32 @@
       let activeTransportType = null;
       let currentBrowsedUrl = '';
       let keepaliveTimer = null;
+
+      function sendNavLog(url, title = '', updateTitleOnly = false) {
+        if (!authToken || !url || !/^https?:\/\//i.test(url)) return;
+        fetch('/api/log-nav', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-auth-token': authToken },
+          body: JSON.stringify({ url, title, updateTitleOnly })
+        }).catch(() => {});
+      }
+
+      function captureIframeTitle(expectedUrl) {
+        if (!currentBrowsedUrl || currentBrowsedUrl !== expectedUrl) return;
+        try {
+          const t = (scramjetIframe.contentDocument?.title || '').trim();
+          if (t && t.toLowerCase() !== 'about:blank') {
+            sendNavLog(expectedUrl, t, true);
+          }
+        } catch {}
+      }
+
+      scramjetIframe.addEventListener('load', () => {
+        const target = currentBrowsedUrl;
+        if (!target || !/^https?:\/\//i.test(target)) return;
+        captureIframeTitle(target);
+        setTimeout(() => captureIframeTitle(target), 800);
+      });
 
       function normalizeInputToUrl(raw) {
         const val = raw.trim();
@@ -2188,13 +2415,8 @@
                 currentBrowsedUrl = u;
                 brUrlInput.value = u;
                 brCurrentLabel.textContent = `接続中 [${activeTransportType.toUpperCase()}]: ${u.slice(0, 65)}`;
-                if (authToken) {
-                  fetch('/api/log-nav', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json', 'x-auth-token': authToken },
-                    body: JSON.stringify({ url: u })
-                  }).catch(() => {});
-                }
+                sendNavLog(u);
+                setTimeout(() => captureIframeTitle(u), 800);
               }),
               new utils.CatchEscapedLinksPlugin((u) => {
                 setTimeout(() => scramjetFrameObj && u && scramjetFrameObj.go(String(u)), 15);
@@ -2211,17 +2433,14 @@
       async function navigateScramjet(raw) {
         const url = normalizeInputToUrl(raw);
         if (!url) return;
+        setBrowserHistoryOpen(false);
         try {
           const frame = await ensureScramjetReady();
           proxyPlaceholder.classList.add('hidden');
           currentBrowsedUrl = url;
           brUrlInput.value = url;
           frame.go(url);
-          fetch('/api/log-nav', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'x-auth-token': authToken },
-            body: JSON.stringify({ url })
-          }).catch(() => {});
+          sendNavLog(url);
         } catch (err) {
           proxyPlaceholder.classList.remove('hidden');
           proxyPlaceholderMsg.textContent = `起動エラー: ${err.message}`;
@@ -2254,6 +2473,7 @@
         brUrlInput.value = '';
         scramjetIframe.src = 'about:blank';
         brCurrentLabel.textContent = 'SCRAMJET 2.x // 待機中';
+        setBrowserHistoryOpen(false);
         proxyPlaceholder.classList.remove('hidden');
       });
 
